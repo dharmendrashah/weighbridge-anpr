@@ -73,7 +73,8 @@ jobs:
         run: |
           sudo systemctl restart wb-controller
           wb-controller status
-          sudo docker kill wb-controller
+          # `docker kill` counts as a manual stop, so unless-stopped would not restart it. Kill the process like a crash.
+          sudo kill -9 "$(docker inspect -f '{{.State.Pid}}' wb-controller)"
           for _ in $(seq 1 30); do curl -fs localhost:18080/health && break; sleep 1; done
           curl -fs localhost:18080/health
       - name: Uninstall
