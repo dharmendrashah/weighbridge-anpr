@@ -4,7 +4,38 @@ Weighbridge hardware controller: two boom barriers, platform position sensors, t
 two speakers and the kiosk hand-off. Strict TypeScript on Node.js, one Docker container per
 weighbridge. The design is in [`.docs/`](.docs/README.md).
 
-## Run
+## Install on an edge device
+
+```sh
+curl -fsSL https://github.com/dharmendrashah/weighbridge-anpr/releases/latest/download/install.sh | sudo bash
+sudo wb-controller config      # set ADAM, LED, kiosk addresses, passwords
+sudo wb-controller start
+```
+
+Pin a version with `... | sudo WB_VERSION=0.1.0 bash`.
+It installs Docker if missing, starts at boot and restarts after a crash. Run the same
+command again to update. Day to day:
+
+```sh
+wb-controller status | logs -f | tui | bench sensors
+wb-controller update [version]     # refuses mid-cycle, rolls back by itself if not healthy
+wb-controller rollback
+wb-controller uninstall [--purge]
+```
+
+Details: [`.docs/08-docker-deployment.md`](.docs/08-docker-deployment.md).
+
+## Release
+
+```sh
+scripts/release.sh 0.2.0 --push    # bumps package.json + src/service.ts, tests, tags v0.2.0, pushes
+```
+
+The tag starts `release.yml`: it verifies, pushes `ghcr.io/dharmendrashah/wb-hardware-controller:0.2.0`
+(amd64 + arm64) and publishes the GitHub release with the installer and its checksums.
+One-time setup: make the GHCR package public (or give each site `GHCR_USER`/`GHCR_TOKEN`).
+
+## Run locally
 
 ```sh
 cp config.example.json config/config.json      # edit hosts, coils, tokens

@@ -80,6 +80,9 @@ scenarios 1–45 pass unchanged.
 - `src/bench.ts` compiled to `dist/bench.js`, shipped in the image.
 - `dist/tui.js` and `/run/wb` in the image ([08](08-docker-deployment.md)).
 - Smoke test in CI: image builds, container starts, `/health` is `200`.
+- Release flow and one-command installer ([08 §6.1, §7, §8](08-docker-deployment.md)):
+  `deploy/` (installer, `wb-controller` CLI, production compose, systemd unit),
+  `scripts/release.sh`, `scripts/package-release.sh`, `release.yml`, installer test in CI.
 
 Exit: the image runs on a Linux host, `bench audio` plays through a USB card
 from inside the container, and the container starts with the sound cards

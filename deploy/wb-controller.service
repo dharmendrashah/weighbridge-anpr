@@ -1,0 +1,17 @@
+[Unit]
+Description=Weighbridge hardware controller
+Documentation=https://github.com/dharmendrashah/weighbridge-anpr
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/wb-controller _up
+ExecStop=/usr/local/bin/wb-controller _down
+TimeoutStartSec=300
+TimeoutStopSec=40
+
+[Install]
+WantedBy=multi-user.target

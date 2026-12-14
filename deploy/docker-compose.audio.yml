@@ -1,0 +1,9 @@
+# Added by `wb-controller` only when the host has /dev/snd. WB_AUDIO_GID is the host's audio group.
+services:
+  wb-controller:
+    volumes:
+      - /dev/snd:/dev/snd
+    device_cgroup_rules:
+      - "c 116:* rwm"
+    group_add:
+      - "${WB_AUDIO_GID}"

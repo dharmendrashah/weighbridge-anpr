@@ -136,13 +136,13 @@ runs with `audio.enabled` set to `false`.
 |-------|-----------|
 | `docker stop` | `SIGTERM`, graceful shutdown per [07 §4](07-failure-modes.md), 15 s grace, 12 s internal hard limit |
 | Crash or host power cut | Docker restarts it. State is lost (D4). Boot forces both barrier coils OFF and blanks both LEDs ([03 §5](03-cycle-flow.md)) |
-| Upgrade | Check `bench sensors` (read-only) shows an empty platform and no cycle is in the log, then stop, pull the new tag, start |
-| Rollback | Run the previous tag. No migrations exist |
+| Host reboot | `wb-controller.service` (enabled by the installer) starts after Docker and brings the container up. Docker's `restart: unless-stopped` covers crashes. See §8 |
+| Upgrade | `wb-controller update`: pulls the new tag first, refuses while a cycle is running (`--force` overrides), validates `config.json` against the new image, restarts, waits for healthy, and goes back to the old tag on its own if it is not healthy |
+| Rollback | `wb-controller rollback` runs the previous tag. No migrations exist |
 
 ### Operator TUI
 
-Run on the host: `docker compose exec -it wb-controller node dist/tui.js`.
-The repo ships a one-line helper `wb-tui` that wraps it. The admin socket lives
+Run on the host: `wb-controller tui` (on a dev checkout: `./wb-tui`). The admin socket lives
 inside the container and is never published. The TUI needs a terminal of at
 least 100 × 30. Several can run at once. `--readonly` hides every action.
 
@@ -160,10 +160,70 @@ concurrent connections. Rules:
 
 ### 6.1 Versioning
 
-Images are tagged with the git tag (`v0.1.0`). `latest` is not used in the
-site compose file.
+Releases are SemVer git tags `vX.Y.Z`. The tag must equal `package.json` and
+`VERSION` in `src/service.ts` (`scripts/release.sh` bumps both). The image is
+`ghcr.io/dharmendrashah/wb-hardware-controller:X.Y.Z` (no `v`, multi-arch
+amd64 and arm64). `latest` is never pushed and never used on a site: the
+installer resolves "latest" to a concrete version and records it in
+`/opt/wb-controller/.env`.
 
-## 7. CI (minimal)
+## 7. CI and release
 
-On each push: `npm ci`, lint, typecheck, unit and contract tests, build the
-image. On a tag: push the image. No deployment automation in v1.
+`ci.yml`, on each push to `main` and each pull request:
+
+- lint, typecheck, tests, build, image smoke test;
+- `shellcheck` on `deploy/` and `scripts/`;
+- an installer test on a real systemd runner: fresh install, autostart enabled,
+  update, rollback, container kill (Docker brings it back), uninstall.
+
+`release.yml`, on a tag `vX.Y.Z`:
+
+1. **verify**: tag equals `package.json` and `VERSION`, the commit is on
+   `main`, lint, typecheck, tests, build, shellcheck.
+2. **image**: buildx, amd64 and arm64, push `X.Y.Z` to GHCR, smoke test the
+   pushed image.
+3. **release**: `gh release create` with generated notes (a tag with `-`, like
+   `v0.2.0-rc.1`, is a prerelease) and these assets: `install.sh` (the version
+   baked in), `wb-controller`, `docker-compose.yml`,
+   `docker-compose.audio.yml`, `wb-controller.service`, `config.example.json`,
+   `SHA256SUMS`.
+
+To cut a release: `scripts/release.sh 0.2.0 --push` from a clean, up-to-date
+`main`.
+
+## 8. Installing on an edge device
+
+```sh
+curl -fsSL https://github.com/dharmendrashah/weighbridge-anpr/releases/latest/download/install.sh | sudo bash
+```
+
+Needs Linux with systemd on amd64 or arm64. The script is safe to run again.
+It installs Docker if missing, verifies the release files against
+`SHA256SUMS`, pulls the image, and lays out:
+
+| Path | What |
+|------|------|
+| `/opt/wb-controller/docker-compose.yml`, `docker-compose.audio.yml` | production compose (audio file is used only if `/dev/snd` exists) |
+| `/opt/wb-controller/.env` | `WB_VERSION`, `WB_PREVIOUS`, image, repo. Written by the tooling |
+| `/opt/wb-controller/config/config.json` | the site config. Created once, never overwritten, mode 600, owner uid 1000 |
+| `/usr/local/bin/wb-controller` | the operations CLI |
+| `/etc/systemd/system/wb-controller.service` | start at boot |
+
+A first install does **not** start the controller: the example config points at
+reference addresses. It prints the generated ANPR bearer token; the operator
+runs `wb-controller config` (edits, validates, offers a restart) and then
+`wb-controller start`. `WB_CONFIG=/path/config.json` installs a ready config
+and starts at once. Running the installer again on an installed host is an
+update (same as `wb-controller update`).
+
+Options (environment, after `sudo`): `WB_VERSION`, `WB_CONFIG`, `WB_FORCE=--force`,
+`WB_SKIP_DOCKER_INSTALL=1`, `GHCR_USER` + `GHCR_TOKEN` (private image).
+
+The unit is `Type=oneshot` with `RemainAfterExit`, ordered after
+`docker.service` and the network. At boot it validates `config.json` with the
+image's own loader; an invalid config means the controller does not start and
+the reason is in `journalctl -u wb-controller`.
+
+`wb-controller`: `status`, `start|stop|restart`, `logs [-f]`, `tui`, `bench`,
+`config`, `update [version]`, `rollback`, `version`, `uninstall [--purge]`.
+`stop` and `restart` refuse while a cycle is running unless `--force`.

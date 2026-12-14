@@ -1,6 +1,7 @@
 name: ci
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
@@ -22,6 +23,52 @@ jobs:
           docker build -t wb-hardware-controller:ci .
           mkdir ci-config && cp config.example.json ci-config/config.json
           docker run -d --name wb --init -v "$PWD/ci-config:/app/config:ro" -p 8080:8080 wb-hardware-controller:ci
-          for i in $(seq 1 20); do curl -fs localhost:8080/health && exit 0; sleep 1; done
+          for _ in $(seq 1 20); do curl -fs localhost:8080/health && exit 0; sleep 1; done
           docker logs wb
           exit 1
+
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck -x deploy/install.sh deploy/wb-controller scripts/*.sh
+
+  installer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build two versions of the image
+        run: |
+          docker build -t ci/wb-hardware-controller:0.0.1 .
+          docker tag ci/wb-hardware-controller:0.0.1 ci/wb-hardware-controller:0.0.2
+      - name: Package the release files
+        run: scripts/package-release.sh 0.0.1 "$RUNNER_TEMP/rel1" && scripts/package-release.sh 0.0.2 "$RUNNER_TEMP/rel2"
+      - name: Install, start, autostart
+        run: |
+          sed 's/"port": 8080/"port": 18080/' config.example.json > "$RUNNER_TEMP/config.json"
+          sudo -E env WB_SOURCE_DIR="$RUNNER_TEMP/rel1" WB_IMAGE=ci/wb-hardware-controller WB_SKIP_PULL=1 \
+            WB_CONFIG="$RUNNER_TEMP/config.json" bash "$RUNNER_TEMP/rel1/install.sh"
+          systemctl is-enabled wb-controller
+          wb-controller status
+          curl -fs localhost:18080/health
+      - name: Update, rollback
+        run: |
+          sudo -E env WB_SOURCE_DIR="$RUNNER_TEMP/rel2" WB_IMAGE=ci/wb-hardware-controller WB_SKIP_PULL=1 \
+            bash "$RUNNER_TEMP/rel2/install.sh"
+          test "$(wb-controller version)" = 0.0.2
+          wb-controller rollback
+          test "$(wb-controller version)" = 0.0.1
+      - name: Survives a restart of the unit and of the container
+        run: |
+          sudo systemctl restart wb-controller
+          wb-controller status
+          sudo docker kill wb-controller
+          for _ in $(seq 1 30); do curl -fs localhost:18080/health && break; sleep 1; done
+          curl -fs localhost:18080/health
+      - name: Uninstall
+        run: |
+          wb-controller uninstall --yes
+          if systemctl cat wb-controller; then exit 1; fi
+          if docker ps -a --format '{{.Names}}' | grep -q '^wb-controller$'; then exit 1; fi
+      - if: failure()
+        run: sudo journalctl -u wb-controller --no-pager | tail -50

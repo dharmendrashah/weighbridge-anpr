@@ -1,0 +1,301 @@
+#!/usr/bin/env bash
+# wb-controller: operate the weighbridge hardware controller that install.sh set up on this host.
+set -euo pipefail
+
+WB_HOME_DEFAULT=/opt/wb-controller
+WB_HOME="${WB_HOME:-$WB_HOME_DEFAULT}"
+UNIT=wb-controller
+CONTAINER=wb-controller
+
+say() { echo "wb-controller: $*"; }
+die() { echo "wb-controller: $*" >&2; exit 1; }
+
+usage() {
+  cat <<'U'
+usage: wb-controller <command>
+
+  status                 version, service state, health, active cycle
+  start | stop | restart [--force]
+                         refused while a vehicle cycle is running, unless --force
+  logs [docker-logs-args]   e.g. logs -f
+  tui [--readonly] [--operator <name>]
+  bench <command>        commissioning tool (barrier and kiosk need the service stopped)
+  config                 edit config.json, validate it, offer a restart
+  update [version]       install the latest (or the given) release
+  rollback [--force]     go back to the previous version
+  version
+  uninstall [--purge] [--yes]   --purge also deletes config.json
+U
+}
+
+if [ "$(id -u)" -ne 0 ]; then
+  case "${1:-help}" in help | -h | --help) usage; exit 0 ;; esac
+  exec sudo -E "$0" "$@"
+fi
+
+[ -f "$WB_HOME/.env" ] || die "$WB_HOME/.env not found: is the controller installed?"
+
+env_get() { sed -n "s/^$1=//p" "$WB_HOME/.env" | tail -n1; }
+env_set() {
+  local file="$WB_HOME/.env"
+  if grep -q "^$1=" "$file"; then
+    sed -i.bak "s|^$1=.*|$1=$2|" "$file" && rm -f "$file.bak"
+  else
+    echo "$1=$2" >>"$file"
+  fi
+}
+
+compose() {
+  local files=(-f "$WB_HOME/docker-compose.yml") gid
+  if [ -d /dev/snd ]; then files+=(-f "$WB_HOME/docker-compose.audio.yml"); fi
+  gid="$(getent group audio | cut -d: -f3 || true)"
+  WB_AUDIO_GID="${gid:-29}" docker compose --project-directory "$WB_HOME" "${files[@]}" "$@"
+}
+
+wait_docker() {
+  local _
+  for _ in $(seq 1 60); do
+    if docker info >/dev/null 2>&1; then return 0; fi
+    sleep 1
+  done
+  die "docker is not running"
+}
+
+container_running() { [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)" = true ]; }
+healthy() { docker exec "$CONTAINER" node dist/healthcheck.js >/dev/null 2>&1; }
+
+wait_healthy() {
+  local _
+  for _ in $(seq 1 45); do
+    if healthy; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+# Prints the HTTP port when config.json is valid for the given version, else the reason on stderr.
+validate_config() {
+  docker run --rm --network none -v "$WB_HOME/config:/app/config:ro" \
+    "$(env_get WB_IMAGE):$1" node dist/checkconfig.js
+}
+
+fix_config_permissions() {
+  if [ -f "$WB_HOME/config/config.json" ]; then
+    chown 1000:1000 "$WB_HOME/config/config.json"
+    chmod 600 "$WB_HOME/config/config.json"
+  fi
+}
+
+# The state of the active vehicle cycle, or nothing when idle or the service is not running.
+cycle_state() {
+  docker exec "$CONTAINER" node -e '
+const r = require("http").get({ socketPath: "/run/wb/admin.sock", path: "/admin/status", timeout: 3000 }, (res) => {
+  let body = "";
+  res.on("data", (c) => (body += c));
+  res.on("end", () => { try { const c = JSON.parse(body).cycle; console.log(c ? c.state : ""); } catch {} });
+});
+r.on("error", () => {});
+r.on("timeout", () => r.destroy());' 2>/dev/null || true
+}
+
+guard_idle() {
+  [ "${1:-}" = --force ] && return 0
+  local state
+  state="$(cycle_state)"
+  [ -z "$state" ] || die "a vehicle cycle is in progress ($state). Wait for the platform to clear, or add --force"
+}
+
+cmd_up() {
+  wait_docker
+  local port
+  port="$(validate_config "$(env_get WB_VERSION)")" ||
+    die "config.json is invalid, the controller was not started. Fix it with: wb-controller config"
+  env_set WB_HTTP_PORT "$port"
+  compose up -d --remove-orphans
+}
+
+cmd_down() {
+  docker info >/dev/null 2>&1 || return 0
+  compose stop -t 15
+}
+
+cmd_restart() {
+  guard_idle "${1:-}"
+  validate_config "$(env_get WB_VERSION)" >/dev/null || die "config.json is invalid, nothing restarted. Fix it with: wb-controller config"
+  systemctl restart "$UNIT"
+  wait_healthy || die "the controller did not become healthy, see: wb-controller logs"
+  say "running"
+}
+
+# Moves to the given version. Falls back to the current one if the new one does not come up healthy.
+cmd_switch() {
+  local target="${1:?version}" force="${2:-}" current image old_previous
+  current="$(env_get WB_VERSION)"
+  old_previous="$(env_get WB_PREVIOUS)"
+  image="$(env_get WB_IMAGE)"
+  wait_docker
+  docker image inspect "$image:$target" >/dev/null 2>&1 || docker pull "$image:$target" ||
+    die "cannot pull $image:$target"
+  validate_config "$target" >/dev/null || die "config.json is not valid for $target, nothing changed"
+  guard_idle "$force"
+
+  if [ "$target" = "$current" ]; then
+    systemctl start "$UNIT"
+    cmd_up
+    wait_healthy || die "the controller did not become healthy, see: wb-controller logs"
+    say "already on $target, running"
+    return 0
+  fi
+
+  env_set WB_PREVIOUS "$current"
+  env_set WB_VERSION "$target"
+  if systemctl restart "$UNIT" && wait_healthy; then
+    say "now on $target (previous: $current)"
+    return 0
+  fi
+  say "$target did not come up healthy, going back to $current" >&2
+  env_set WB_VERSION "$current"
+  env_set WB_PREVIOUS "$old_previous"
+  systemctl restart "$UNIT" || true
+  wait_healthy || true
+  die "update to $target failed, back on $current"
+}
+
+latest_version() {
+  local url
+  url="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/$(env_get WB_REPO)/releases/latest")" ||
+    die "cannot reach GitHub"
+  case "$url" in */releases/tag/*) basename "$url" ;; *) die "no release found" ;; esac
+}
+
+cmd_update() {
+  local target="${1:-latest}"
+  [ "$target" != latest ] || target="$(latest_version)"
+  target="${target#v}"
+  command -v curl >/dev/null || die "curl is required"
+  say "updating to $target"
+  curl -fsSL --retry 3 "https://github.com/$(env_get WB_REPO)/releases/download/v$target/install.sh" |
+    WB_VERSION="$target" WB_FORCE="${WB_FORCE:-}" bash
+}
+
+cmd_status() {
+  local previous state container
+  previous="$(env_get WB_PREVIOUS)"
+  echo "version:   $(env_get WB_VERSION) (previous: ${previous:-none})"
+  echo "service:   $(systemctl is-active "$UNIT" || true), $(systemctl is-enabled "$UNIT" || true) at boot"
+  container="$(docker inspect -f '{{.State.Status}}, health {{.State.Health.Status}}, since {{.State.StartedAt}}' "$CONTAINER" 2>/dev/null)" ||
+    container="not created"
+  echo "container: $container"
+  state="$(cycle_state)"
+  echo "cycle:     ${state:-none}"
+  echo "config:    $WB_HOME/config/config.json"
+  healthy
+}
+
+cmd_logs() { exec docker logs --tail 200 "$@" "$CONTAINER"; }
+
+cmd_tui() {
+  local flags=(-i)
+  if [ -t 0 ]; then flags+=(-t); fi
+  container_running || die "the controller is not running"
+  exec docker exec "${flags[@]}" "$CONTAINER" node dist/tui.js "$@"
+}
+
+cmd_bench() {
+  local flags=(-i)
+  if [ -t 0 ]; then flags+=(-t); fi
+  case "${1:-}" in
+    barrier | kiosk)
+      container_running && die "stop the service first: wb-controller stop (then wb-controller start when done)"
+      local run=(--rm --no-deps)
+      [ -t 0 ] || run+=(-T)
+      compose run "${run[@]}" wb-controller node dist/bench.js "$@"
+      ;;
+    *)
+      if container_running; then
+        exec docker exec "${flags[@]}" "$CONTAINER" node dist/bench.js "$@"
+      fi
+      local run=(--rm --no-deps)
+      [ -t 0 ] || run+=(-T)
+      compose run "${run[@]}" wb-controller node dist/bench.js "$@"
+      ;;
+  esac
+}
+
+cmd_config() {
+  local file="$WB_HOME/config/config.json" editor reply
+  editor="${VISUAL:-${EDITOR:-}}"
+  if [ -z "$editor" ]; then
+    if command -v nano >/dev/null; then editor=nano; else editor="vi"; fi
+  fi
+  $editor "$file"
+  fix_config_permissions
+  if ! validate_config "$(env_get WB_VERSION)" >/dev/null; then
+    die "config.json is invalid (see above). Run wb-controller config again"
+  fi
+  say "config.json is valid"
+  if container_running && [ -t 0 ]; then
+    read -r -p "Restart now to apply it? [y/N] " reply
+    if [ "$reply" = y ] || [ "$reply" = Y ]; then cmd_restart; fi
+  else
+    say "apply it with: wb-controller restart"
+  fi
+}
+
+cmd_uninstall() {
+  local purge="" yes="" arg reply
+  for arg in "$@"; do
+    case "$arg" in --purge) purge=1 ;; --yes) yes=1 ;; *) die "unknown option $arg" ;; esac
+  done
+  if [ -z "$yes" ]; then
+    read -r -p "Remove the controller${purge:+ AND config.json}? [y/N] " reply
+    [ "$reply" = y ] || [ "$reply" = Y ] || die "cancelled"
+  fi
+  systemctl disable --now "$UNIT" 2>/dev/null || true
+  if docker info >/dev/null 2>&1; then compose down || true; fi
+  rm -f "/etc/systemd/system/$UNIT.service"
+  systemctl daemon-reload || true
+  if [ -n "$purge" ]; then
+    rm -rf "$WB_HOME"
+  else
+    rm -f "$WB_HOME"/docker-compose*.yml "$WB_HOME/.env"
+    say "kept $WB_HOME/config"
+  fi
+  rm -f "$0"
+  say "removed"
+}
+
+main() {
+  local command="${1:-help}"
+  shift || true
+  case "$command" in
+    status) cmd_status ;;
+    start)
+      systemctl start "$UNIT"
+      wait_healthy || die "the controller did not become healthy, see: wb-controller logs"
+      say "running"
+      ;;
+    stop) guard_idle "${1:-}"; systemctl stop "$UNIT"; say "stopped" ;;
+    restart) cmd_restart "${1:-}" ;;
+    logs) cmd_logs "$@" ;;
+    tui) cmd_tui "$@" ;;
+    bench) cmd_bench "$@" ;;
+    config) cmd_config ;;
+    update) cmd_update "${1:-latest}" ;;
+    rollback)
+      local previous
+      previous="$(env_get WB_PREVIOUS)"
+      [ -n "$previous" ] || die "there is no previous version"
+      cmd_switch "$previous" "${1:-}"
+      ;;
+    version) env_get WB_VERSION ;;
+    uninstall) cmd_uninstall "$@" ;;
+    _up) cmd_up ;;
+    _down) cmd_down ;;
+    _switch) cmd_switch "$@" ;;
+    help | -h | --help) usage ;;
+    *) usage >&2; exit 2 ;;
+  esac
+}
+
+main "$@"
