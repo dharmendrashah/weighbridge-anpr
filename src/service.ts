@@ -1,0 +1,236 @@
+import { rm } from 'node:fs/promises';
+import pino from 'pino';
+import { ADMIN_SOCKET_PATH } from './admin-contract/index.js';
+import { CycleCoordinator } from './application/cycle-coordinator.js';
+import { CycleWorkflow } from './application/cycle-workflow.js';
+import { IdleMonitor } from './application/idle-monitor.js';
+import {
+  MeteredAudio,
+  MeteredBarrier,
+  MeteredKiosk,
+  MeteredLed,
+  MeteredSensors,
+} from './application/metered.js';
+import { Metrics } from './application/metrics.js';
+import { OperatorService } from './application/operator-service.js';
+import type { AudioPlayer } from './application/ports/audio-player.js';
+import type { Clock } from './application/ports/clock.js';
+import type { LedDisplay } from './application/ports/led-display.js';
+import { StatusService } from './application/status-service.js';
+import type { Side } from './domain/side.js';
+import { createAdminServer, listenOnSocket } from './infrastructure/admin/admin-server.js';
+import { AdamBarrier } from './infrastructure/adam/adam-barrier.js';
+import { AdamConnection } from './infrastructure/adam/adam-connection.js';
+import { AdamSensors } from './infrastructure/adam/adam-sensors.js';
+import { AplayAudio, DisabledAudio } from './infrastructure/audio/aplay-audio.js';
+import type { AppConfig } from './infrastructure/config/schema.js';
+import { maskSecrets } from './infrastructure/config/load-config.js';
+import { DisabledLed, HuiduLed } from './infrastructure/huidu/huidu-led.js';
+import { createPublicServer } from './infrastructure/http/public-server.js';
+import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
+import { EventRing } from './infrastructure/logging/event-ring.js';
+import { PinoLogger } from './infrastructure/logging/pino-logger.js';
+import { SystemClock } from './infrastructure/system-clock.js';
+
+export const VERSION = '0.1.0';
+
+/** Time the barrier gets to write OFF to every coil on a normal stop (07 §4). */
+export const SHUTDOWN_RELAY_BUDGET_MS = 6000;
+
+export interface ServiceOptions {
+  readonly adminSocketPath?: string;
+  readonly logDestination?: NodeJS.WritableStream;
+  readonly clock?: Clock;
+}
+
+/** Wires the real adapters to the application. No container, no globals. */
+export function createService(config: AppConfig, options: ServiceOptions = {}) {
+  const clock = options.clock ?? new SystemClock();
+  const socketPath = options.adminSocketPath ?? ADMIN_SOCKET_PATH;
+
+  const pinoLogger = pino(
+    {
+      level: config.logLevel,
+      base: { weighbridgeId: config.weighbridgeId },
+      redact: {
+        paths: ['req.headers.authorization', 'headers.authorization'],
+        censor: '[redacted]',
+      },
+    },
+    options.logDestination ?? process.stdout,
+  );
+  const ring = new EventRing();
+  const logger = new PinoLogger(pinoLogger, ring);
+  const metrics = new Metrics(clock);
+
+  const link = new AdamConnection({
+    host: config.adam.host,
+    port: config.adam.port,
+    unitId: config.adam.unitId,
+    timeoutMs: config.adam.timeoutMs,
+  });
+  const adamBarrier = new AdamBarrier(link, clock, logger, {
+    leftCoil: config.barrier.leftCoil,
+    rightCoil: config.barrier.rightCoil,
+    pulseMs: config.barrier.pulseMs,
+    retryAttempts: config.adam.retryAttempts,
+    retryBackoffMs: config.adam.retryBackoffMs,
+    timeoutMs: config.adam.timeoutMs,
+  });
+  const barrier = new MeteredBarrier(adamBarrier, metrics, clock);
+  const sensors = new MeteredSensors(
+    new AdamSensors(link, config.sensors.middle, config.sensors.ends),
+    metrics,
+    clock,
+  );
+
+  const led: LedDisplay =
+    config.led.enabled && config.led.left && config.led.right
+      ? new HuiduLed(
+          { LEFT: config.led.left, RIGHT: config.led.right },
+          config.led.timeoutMs,
+          logger,
+        )
+      : new DisabledLed();
+  const audio: AudioPlayer =
+    config.audio.enabled && config.audio.left && config.audio.right
+      ? new AplayAudio(
+          {
+            devices: { LEFT: config.audio.left.device, RIGHT: config.audio.right.device },
+            clips: { MOVE_FORWARD: config.audio.clips.moveForward },
+            playTimeoutMs: config.audio.playTimeoutMs,
+          },
+          logger,
+        )
+      : new DisabledAudio();
+  const kiosk = new HttpKioskClient(config.kiosk.url, config.kiosk.timeoutMs, logger);
+
+  const ports = {
+    barrier,
+    sensors,
+    led: new MeteredLed(led, metrics, clock),
+    audio: new MeteredAudio(audio, metrics, clock),
+    kiosk: new MeteredKiosk(kiosk, metrics, clock),
+  };
+
+  const cycleConfig = {
+    pollIntervalMs: config.sensors.pollIntervalMs,
+    positionStableMs: config.cycle.positionStableMs,
+    positionTimeoutS: config.cycle.positionTimeoutS,
+    weighmentTimeoutS: config.cycle.weighmentTimeoutS,
+    clearStableMs: config.cycle.clearStableMs,
+    clearTimeoutS: config.cycle.clearTimeoutS,
+    admissionClearMs: config.cycle.admissionClearMs,
+    cooldownAfterReleaseS: config.cycle.cooldownAfterReleaseS,
+    recentVehicleWindowS: config.cycle.recentVehicleWindowS,
+    lateCallbackWindowS: config.cycle.lateCallbackWindowS,
+    placeholderKeys: config.cycle.placeholderNumbers,
+    kioskRetryAttempts: config.kiosk.retryAttempts,
+    kioskRetryBackoffMs: config.kiosk.retryBackoffMs,
+  };
+  const workflow = new CycleWorkflow({ ...ports, clock, logger, config: cycleConfig });
+  const coordinator = new CycleCoordinator({
+    ...ports,
+    workflow,
+    clock,
+    logger,
+    config: cycleConfig,
+    observer: metrics,
+  });
+  const operator = new OperatorService({ coordinator, ...ports, logger });
+  const status = new StatusService({
+    coordinator,
+    barrier,
+    metrics,
+    sensors,
+    clock,
+    weighbridgeId: config.weighbridgeId,
+    version: VERSION,
+  });
+  const idleMonitor = new IdleMonitor({
+    sensors,
+    isCycleActive: () => coordinator.hasActiveCycle(),
+    clock,
+    logger,
+    intervalMs: config.sensors.idlePollIntervalMs,
+  });
+
+  const publicApp = createPublicServer({
+    coordinator,
+    logger,
+    anprToken: config.auth.anprToken,
+    vehiclePassAllowFrom: config.http.vehiclePassAllowFrom,
+    pino: pinoLogger,
+    metrics,
+  });
+  const adminApp = createAdminServer({
+    operator,
+    status,
+    metrics,
+    ring,
+    coordinator,
+    pino: pinoLogger,
+  });
+
+  const monitorStop = new AbortController();
+  let monitor: Promise<void> | null = null;
+  let bootReset: Promise<void> | null = null;
+  let stopped = false;
+
+  return {
+    logger,
+    pino: pinoLogger,
+    coordinator,
+    publicApp,
+    adminApp,
+
+    /**
+     * Boot never waits for the hardware: the relay reset runs in the background and admissions
+     * answer 409 until it succeeds, so a dead ADAM still leaves /health and the admin socket up.
+     */
+    async start(): Promise<void> {
+      logger.info('boot', {
+        version: VERSION,
+        config: maskSecrets(config),
+        holdLost: 'an operator hold set before a restart is not kept',
+      });
+      if (config.http.vehiclePassAllowFrom.length === 0) {
+        logger.warn('vehicle_pass_unprotected', {
+          note: 'http.vehiclePassAllowFrom is empty: /vehicle-pass accepts any source',
+        });
+      }
+      bootReset = adamBarrier.boot();
+      for (const side of ['LEFT', 'RIGHT'] as const satisfies readonly Side[]) {
+        ports.led.clear(side).catch(() => undefined);
+      }
+      monitor = idleMonitor.run(monitorStop.signal);
+      await publicApp.listen({ host: config.http.host, port: config.http.port });
+      await listenOnSocket(adminApp, socketPath);
+      logger.info('listening', {
+        host: config.http.host,
+        port: config.http.port,
+        admin: socketPath,
+      });
+    },
+
+    /** 07 §4: flag, abort the cycle, relays OFF, close the servers. The LED clear is skipped on purpose. */
+    async shutdown(): Promise<void> {
+      if (stopped) return;
+      stopped = true;
+      logger.info('shutdown_started');
+      monitorStop.abort();
+      await coordinator.shutdown();
+      await barrier.shutdown(SHUTDOWN_RELAY_BUDGET_MS);
+      await Promise.all([publicApp.close(), adminApp.close(), monitor, bootReset]);
+      await rm(socketPath, { force: true });
+      logger.info('shutdown_done');
+    },
+
+    /** Last resort after a crash: relays OFF and nothing else. */
+    emergencyRelaysOff(budgetMs: number): Promise<void> {
+      return barrier.shutdown(budgetMs);
+    },
+  };
+}
+
+export type Service = ReturnType<typeof createService>;

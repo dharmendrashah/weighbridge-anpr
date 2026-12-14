@@ -1,0 +1,27 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Image smoke test
+        run: |
+          docker build -t wb-hardware-controller:ci .
+          mkdir ci-config && cp config.example.json ci-config/config.json
+          docker run -d --name wb --init -v "$PWD/ci-config:/app/config:ro" -p 8080:8080 wb-hardware-controller:ci
+          for i in $(seq 1 20); do curl -fs localhost:8080/health && exit 0; sleep 1; done
+          docker logs wb
+          exit 1

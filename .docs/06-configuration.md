@@ -1,0 +1,173 @@
+# 06 — Configuration
+
+One JSON file, `config.json`, in the same spirit as the ANPR project's
+`config.json`.
+
+- **Everything lives in this file.** The service reads **no environment
+  variables**. Not the path, not the LED addresses, not the token. There is no
+  command-line flag that changes behaviour either (the bench tool's optional
+  `--config <path>` is the only exception, and it is not the service).
+- **One `config.json` per deployment, and one deployment per weighbridge.**
+  Two weighbridges means two containers with two files. The service itself
+  knows nothing about other weighbridges.
+- The file is always read from the fixed path `/app/config/config.json`
+  inside the container. Docker mounts the site's **directory** there (see
+  [08](08-docker-deployment.md)).
+- Parsed and validated once at boot by a zod schema in
+  `src/infrastructure/config/`. A bad or missing value stops the process with
+  one clear message naming the key.
+- No hot reload. Edit the file and restart the container.
+- `config.json` is **not** committed. `config.example.json` is, with
+  placeholder values.
+- Defaults marked **ASSUMED** come from the Python project and need site
+  confirmation ([11](11-open-questions.md)).
+- Every LED, ADAM, audio and kiosk address comes from this file. Nothing is
+  hard-coded.
+- `main.ts` maps the validated config onto small types the application layer
+  owns (`CycleConfig`, and so on). The application never imports the config
+  module ([04 §2](04-architecture.md)).
+
+## 1. Example shape
+
+```json
+{
+  "weighbridgeId": "WB-01",
+  "logLevel": "info",
+  "http": { "host": "0.0.0.0", "port": 8080,
+            "vehiclePassAllowFrom": ["172.19.22.24"] },
+  "auth": { "anprToken": "change-me" },
+  "adam": { "host": "172.19.22.7", "port": 502, "unitId": 1,
+            "timeoutMs": 2000, "retryAttempts": 3, "retryBackoffMs": 200 },
+  "barrier": { "leftCoil": 16, "rightCoil": 17, "pulseMs": 2000 },
+  "sensors": { "middle": 1, "ends": [2, 0],
+               "pollIntervalMs": 100, "idlePollIntervalMs": 5000 },
+  "led": {
+    "enabled": true, "timeoutMs": 3000,
+    "left":  { "host": "172.19.22.9",  "port": 80, "username": "admin", "password": "admin" },
+    "right": { "host": "172.19.22.10", "port": 80, "username": "admin", "password": "admin" }
+  },
+  "audio": {
+    "enabled": true, "playTimeoutMs": 10000,
+    "left":  { "device": "plughw:CARD=Device,DEV=0" },
+    "right": { "device": "plughw:CARD=Device_1,DEV=0" },
+    "clips": { "moveForward": "assets/audio/move-forward.wav" }
+  },
+  "kiosk": { "url": "http://172.19.22.24:1234/", "timeoutMs": 5000,
+             "retryAttempts": 3, "retryBackoffMs": 1000 },
+  "cycle": { "positionStableMs": 5000, "positionTimeoutS": 180,
+             "weighmentTimeoutS": 300, "clearStableMs": 3000, "clearTimeoutS": 120,
+             "admissionClearMs": 1000,
+             "cooldownAfterReleaseS": 10, "recentVehicleWindowS": 300,
+             "lateCallbackWindowS": 900, "placeholderNumbers": ["0"] }
+}
+```
+
+The example values are placeholders copied from the Python project. Each
+site sets its own.
+
+## 2. Keys
+
+"Required" means the key must be present. A missing required key stops boot.
+
+### Top level, HTTP and security
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `weighbridgeId` | **required** | Short name of this weighbridge. Added to every log line. |
+| `logLevel` | `info` | `debug` shows admission rejections on every retry. |
+| `http.host` | `0.0.0.0` | Bind inside the container. Limit exposure with compose and the firewall. |
+| `http.port` | `8080` | The compose port mapping must use the same number ([08](08-docker-deployment.md)). |
+| `http.vehiclePassAllowFrom` | **required** | Source IPs allowed to call `/vehicle-pass` (just the kiosk). This is the **only** protection on that route, because the kiosk sends no token. An empty array `[]` disables the check and logs a warning at boot. |
+| `auth.anprToken` | **required** | Bearer token for `POST /api/v1/vehicles`. Never logged. |
+
+### ADAM (Modbus TCP)
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `adam.host` | **required** | `172.19.22.7` at the reference site, **ASSUMED**. |
+| `adam.port` | `502` | |
+| `adam.unitId` | `1` | |
+| `adam.timeoutMs` | `2000` | Per request. A timeout destroys the socket ([02 §3](02-hardware.md)). |
+| `adam.retryAttempts` | `3` | **Total attempts**, not "retries after the first". Applies to barrier writes only. Sensor reads are always one attempt. |
+| `adam.retryBackoffMs` | `200` | Linear, between attempts. Also the interval of the relay guard. |
+| `barrier.leftCoil` | **required** | Modbus **protocol** (0-based) address. `16` at the reference site, **ASSUMED**. Open pulse only. |
+| `barrier.rightCoil` | **required** | Same. `17` at the reference site, **ASSUMED**. |
+| `barrier.pulseMs` | `2000` | Coil ON duration. Record the minimum that works at commissioning. |
+| `sensors.middle` | **required** | S2 discrete input (0-based). `1` at the reference site, **ASSUMED**. |
+| `sensors.ends` | **required** | List of end-sensor discrete inputs (S1, S3). Remove a damaged one here. An explicit `[]` is allowed and means "S2 only". There is **no default**, so a forgotten key cannot silently remove the safety sensors. |
+| `sensors.pollIntervalMs` | `100` | Sensor polling during a cycle and admission. |
+| `sensors.idlePollIntervalMs` | `5000` | Read when no cycle runs, only to log state transitions (`adam_offline`, `platform_occupied`, ...). Never changes behaviour. |
+
+### LED (Huidu)
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `led.enabled` | `true` | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
+| `led.timeoutMs` | `3000` | Per HTTP call. |
+| `led.left.host`, `led.right.host` | **required if enabled** | Per site. |
+| `led.<side>.port` | `80` | |
+| `led.<side>.username` | `admin` | |
+| `led.<side>.password` | **required if enabled** | Never logged. |
+
+### Audio
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `audio.enabled` | `true` | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
+| `audio.left.device`, `audio.right.device` | **required if enabled** | ALSA names, for example `plughw:CARD=Device,DEV=0`. |
+| `audio.playTimeoutMs` | `10000` | A stuck `aplay` gets SIGTERM after this, SIGKILL 1 s later. |
+| `audio.clips.moveForward` | `assets/audio/move-forward.wav` | Path relative to `/app` inside the image. |
+
+### Kiosk
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `kiosk.url` | **required** | `http://172.19.22.24:1234/` at the reference site, **ASSUMED**. |
+| `kiosk.timeoutMs` | `5000` | Per attempt. |
+| `kiosk.retryAttempts` | `3` | **Total attempts.** |
+| `kiosk.retryBackoffMs` | `1000` | Linear. |
+
+### Cycle timings
+
+Timer start and end points are defined in [03 §3](03-cycle-flow.md).
+
+| Key | Default | Notes |
+|-----|---------|-------|
+| `cycle.positionStableMs` | `5000` | S2 must stay high this long. Also the pre-weigh settle. |
+| `cycle.positionTimeoutS` | `180` | From the entry barrier pulse done to positioned. |
+| `cycle.weighmentTimeoutS` | `300` | From the first kiosk push attempt to `/vehicle-pass`. |
+| `cycle.clearStableMs` | `3000` | All enabled sensors low this long. Also the "vehicle left" window. |
+| `cycle.clearTimeoutS` | `120` | From the exit barrier pulse done to platform clear. Timeout logs an error and releases. |
+| `cycle.admissionClearMs` | `1000` | Admission needs all sensors low for this long. |
+| `cycle.cooldownAfterReleaseS` | `10` | Admission pause after a cycle release. `0` disables. |
+| `cycle.recentVehicleWindowS` | `300` | Same number refused for this long after a **completed** cycle. `0` disables. |
+| `cycle.lateCallbackWindowS` | `900` | A late `vehicle pass` is honoured this long after `kiosk_unreachable`, `weighment_failed` or `weighment_timeout`. `0` disables. |
+| `cycle.placeholderNumbers` | `["0"]` | Normalised numbers that stand for "unknown plate". They skip the recent window and never get the idempotent `202`. Entries are normalised at load. |
+
+## 3. Validation rules (checked at boot)
+
+- Unknown keys are rejected, so typos fail loudly.
+- Every key marked **required** is present.
+- `sensors.middle` must not appear in `sensors.ends`, and `sensors.ends` has
+  no duplicates.
+- All coil and discrete-input addresses are integers `0–65535`. Left and right
+  coils differ.
+- `barrier.pulseMs` is `100–10000`.
+- `adam.retryAttempts` and `kiosk.retryAttempts` are integers `1–10`.
+- Every `*Ms` and `*S` value is a positive integer, **except**
+  `cycle.cooldownAfterReleaseS`, `cycle.recentVehicleWindowS` and
+  `cycle.lateCallbackWindowS`, where `0` is allowed and disables the feature.
+- `cycle.positionStableMs`, `cycle.clearStableMs` and `cycle.admissionClearMs`
+  are each at least `3 × sensors.pollIntervalMs`.
+- `cycle.positionStableMs < cycle.positionTimeoutS × 1000` and
+  `cycle.clearStableMs < cycle.clearTimeoutS × 1000`.
+- `http.vehiclePassAllowFrom` entries are valid IPv4 or IPv6 addresses.
+- `kiosk.url` is an absolute `http` or `https` URL.
+- If `audio.enabled` is true, both device names are set and `audio.clips.moveForward`
+  exists on disk. If `led.enabled` is true, both LED hosts and passwords are set.
+
+The TUI adds **no** config keys. Its socket path (`/run/wb/admin.sock`) is a
+constant in code ([13](13-operator-tui.md)).
+
+Boot never needs the hardware to be reachable. It logs the effective config
+with secrets masked (`auth.anprToken`, `led.*.password`), then starts serving.

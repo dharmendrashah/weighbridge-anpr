@@ -1,0 +1,3 @@
+#!/bin/sh
+# The operator TUI, run on the controller host. Extra arguments (--readonly, --operator <name>) pass through.
+exec docker compose exec -it wb-controller node dist/tui.js "$@"

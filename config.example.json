@@ -1,0 +1,47 @@
+{
+  "weighbridgeId": "WB-01",
+  "logLevel": "info",
+  "http": { "host": "0.0.0.0", "port": 8080, "vehiclePassAllowFrom": ["172.19.22.24"] },
+  "auth": { "anprToken": "change-me" },
+  "adam": {
+    "host": "172.19.22.7",
+    "port": 502,
+    "unitId": 1,
+    "timeoutMs": 2000,
+    "retryAttempts": 3,
+    "retryBackoffMs": 200
+  },
+  "barrier": { "leftCoil": 16, "rightCoil": 17, "pulseMs": 2000 },
+  "sensors": { "middle": 1, "ends": [2, 0], "pollIntervalMs": 100, "idlePollIntervalMs": 5000 },
+  "led": {
+    "enabled": true,
+    "timeoutMs": 3000,
+    "left": { "host": "172.19.22.9", "port": 80, "username": "admin", "password": "change-me" },
+    "right": { "host": "172.19.22.10", "port": 80, "username": "admin", "password": "change-me" }
+  },
+  "audio": {
+    "enabled": true,
+    "playTimeoutMs": 10000,
+    "left": { "device": "plughw:CARD=Device,DEV=0" },
+    "right": { "device": "plughw:CARD=Device_1,DEV=0" },
+    "clips": { "moveForward": "assets/audio/move-forward.wav" }
+  },
+  "kiosk": {
+    "url": "http://172.19.22.24:1234/",
+    "timeoutMs": 5000,
+    "retryAttempts": 3,
+    "retryBackoffMs": 1000
+  },
+  "cycle": {
+    "positionStableMs": 5000,
+    "positionTimeoutS": 180,
+    "weighmentTimeoutS": 300,
+    "clearStableMs": 3000,
+    "clearTimeoutS": 120,
+    "admissionClearMs": 1000,
+    "cooldownAfterReleaseS": 10,
+    "recentVehicleWindowS": 300,
+    "lateCallbackWindowS": 900,
+    "placeholderNumbers": ["0"]
+  }
+}

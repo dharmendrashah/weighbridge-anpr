@@ -1,0 +1,134 @@
+import { CycleCoordinator, type SubmitResult } from '../../src/application/cycle-coordinator.js';
+import type { CycleConfig } from '../../src/application/cycle-config.js';
+import { CycleWorkflow } from '../../src/application/cycle-workflow.js';
+import {
+  MeteredAudio,
+  MeteredBarrier,
+  MeteredKiosk,
+  MeteredLed,
+  MeteredSensors,
+} from '../../src/application/metered.js';
+import { Metrics } from '../../src/application/metrics.js';
+import { OperatorService } from '../../src/application/operator-service.js';
+import { StatusService } from '../../src/application/status-service.js';
+import { createAdminServer } from '../../src/infrastructure/admin/admin-server.js';
+import { createPublicServer } from '../../src/infrastructure/http/public-server.js';
+import { EventRing } from '../../src/infrastructure/logging/event-ring.js';
+import { createVehicleNumber } from '../../src/domain/vehicle-number.js';
+import type { Side } from '../../src/domain/side.js';
+import {
+  FakeAudio,
+  FakeBarrier,
+  FakeKiosk,
+  FakeLed,
+  FakeSensors,
+  RecordingLogger,
+} from './fakes.js';
+import { FakeClock } from './fake-clock.js';
+
+export const testCycleConfig: CycleConfig = {
+  pollIntervalMs: 100,
+  positionStableMs: 5000,
+  positionTimeoutS: 180,
+  weighmentTimeoutS: 300,
+  clearStableMs: 3000,
+  clearTimeoutS: 120,
+  admissionClearMs: 1000,
+  cooldownAfterReleaseS: 10,
+  recentVehicleWindowS: 300,
+  lateCallbackWindowS: 900,
+  placeholderKeys: ['0'],
+  kioskRetryAttempts: 3,
+  kioskRetryBackoffMs: 1000,
+};
+
+export function createHarness(overrides: Partial<CycleConfig> = {}) {
+  const config = { ...testCycleConfig, ...overrides };
+  const clock = new FakeClock();
+  const sensors = new FakeSensors();
+  const barrier = new FakeBarrier();
+  const led = new FakeLed();
+  const audio = new FakeAudio();
+  const kiosk = new FakeKiosk();
+  const logger = new RecordingLogger();
+  const metrics = new Metrics(clock);
+  const metered = {
+    sensors: new MeteredSensors(sensors, metrics, clock),
+    barrier: new MeteredBarrier(barrier, metrics, clock),
+    led: new MeteredLed(led, metrics, clock),
+    audio: new MeteredAudio(audio, metrics, clock),
+    kiosk: new MeteredKiosk(kiosk, metrics, clock),
+  };
+  const workflow = new CycleWorkflow({ ...metered, clock, logger, config });
+  const coordinator = new CycleCoordinator({
+    ...metered,
+    workflow,
+    clock,
+    logger,
+    config,
+    observer: metrics,
+  });
+  const operator = new OperatorService({ coordinator, ...metered, logger });
+  const status = new StatusService({
+    coordinator,
+    barrier: metered.barrier,
+    metrics,
+    sensors: metered.sensors,
+    clock,
+    weighbridgeId: 'WB-TEST',
+    version: '0.0.0-test',
+  });
+  const ring = new EventRing();
+
+  const vehicle = (text: string) => {
+    const number = createVehicleNumber(text);
+    if (number === null) throw new Error(`bad test number ${text}`);
+    return number;
+  };
+
+  return {
+    config,
+    clock,
+    sensors,
+    barrier,
+    led,
+    audio,
+    kiosk,
+    logger,
+    metrics,
+    workflow,
+    coordinator,
+    operator,
+    status,
+    ring,
+    publicApp: () =>
+      createPublicServer({
+        coordinator,
+        logger,
+        anprToken: 'test-token',
+        vehiclePassAllowFrom: [],
+        metrics,
+      }),
+    adminDeps: () => ({ operator, status, metrics, ring, coordinator }),
+    adminApp: () =>
+      createAdminServer({ operator, status, metrics, ring, coordinator, hardwareBudgetMs: 60_000 }),
+    vehicle,
+    submit(text: string, side: Side): Promise<SubmitResult> {
+      return clock.settle(coordinator.submitVehicle(vehicle(text), side));
+    },
+    /** Puts a truck on the platform: all sensors high. */
+    truckOn(): void {
+      sensors.snapshot = { middle: 'high', ends: ['high', 'high'] };
+    },
+    /** Waits until no cycle is active. */
+    idle(maxMs?: number): Promise<void> {
+      return clock.until(() => !coordinator.hasActiveCycle(), maxMs);
+    },
+    /** Waits until the active cycle reaches a state. */
+    reach(state: string, maxMs?: number): Promise<void> {
+      return clock.until(() => coordinator.activeInfo()?.state === state, maxMs);
+    },
+  };
+}
+
+export type Harness = ReturnType<typeof createHarness>;

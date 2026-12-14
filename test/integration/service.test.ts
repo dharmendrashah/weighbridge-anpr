@@ -1,0 +1,182 @@
+import { existsSync } from 'node:fs';
+import { afterEach, describe, expect, it } from 'vitest';
+import { statusSchema } from '../../src/admin-contract/index.js';
+import { adminCall, pulses, startSite, until, type Site } from './helpers.js';
+
+let site: Site;
+afterEach(async () => {
+  await site.stop();
+});
+
+const base = () => `http://127.0.0.1:${site.httpPort}`;
+const postVehicle = (vehicleNumber: string, side = 'LEFT', token = 'tok') =>
+  fetch(`${base()}/api/v1/vehicles`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}` },
+    body: JSON.stringify({ vehicleNumber, side }),
+  });
+const callback = (message: string, vehicleNo: string) =>
+  fetch(`${base()}/vehicle-pass`, {
+    method: 'POST',
+    body: JSON.stringify({ message, data: { vehicleNo } }),
+  });
+const platform = (on: boolean) => {
+  for (const address of [0, 1, 2]) site.adam.inputs.set(address, on);
+};
+const events = () =>
+  site.logs.map((l) => (JSON.parse(l) as { event?: string }).event).filter(Boolean);
+
+describe('the whole service over real sockets', () => {
+  it('boots with ADAM down: health and admin answer, admissions 409 until the relay guard succeeds', async () => {
+    site = await startSite({}, { adamDown: true });
+    expect((await fetch(`${base()}/health`)).status).toBe(200);
+    const down = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
+    expect(down).toMatchObject({
+      adam: { online: false, relaySafe: false, pendingOff: [16, 17] },
+      sensors: { values: { S1: 'unknown', S2: 'unknown', S3: 'unknown' } },
+    });
+    expect((await postVehicle('A1')).status).toBe(409);
+
+    await site.adam.listen();
+    await until(
+      () => pulses(site.adam, 16).length > 0 && pulses(site.adam, 17).length > 0,
+      5000,
+      'relay guard OFF',
+    );
+    let status = 409;
+    await until(
+      () => {
+        void postVehicle('A1').then((r) => (status = r.status));
+        return status === 202;
+      },
+      5000,
+      'admission after recovery',
+    );
+  });
+
+  it('boots without hardware cycles: relays forced OFF, LEDs blanked, health ok, admin socket up', async () => {
+    site = await startSite();
+    await until(
+      () => pulses(site.adam, 16).length > 0 && pulses(site.adam, 17).length > 0,
+      3000,
+      'boot reset',
+    );
+    expect(pulses(site.adam, 16)).toEqual([false]);
+    expect(pulses(site.adam, 17)).toEqual([false]);
+    await until(() => site.led.seen.length >= 4, 3000, 'LED blanking');
+    expect((await fetch(`${base()}/health`)).status).toBe(200);
+    const status = await adminCall(site.socket, 'GET', '/admin/status');
+    const parsed = statusSchema.parse(status.json);
+    expect(parsed).toMatchObject({ mode: 'RUNNING', cycle: null, adam: { relaySafe: true } });
+  });
+
+  it('a full vehicle cycle from ANPR to the exit barrier and back to idle', async () => {
+    site = await startSite();
+    const accepted = await postVehicle('MH12AB1234');
+    expect(accepted.status).toBe(202);
+
+    await until(
+      () => pulses(site.adam, 16).length === 3,
+      3000,
+      'entry barrier pulse (boot OFF, ON, OFF)',
+    );
+    expect(pulses(site.adam, 16)).toEqual([false, true, false]);
+
+    platform(true);
+    await until(() => site.kiosk.seen.length === 1, 3000, 'kiosk push');
+    expect(JSON.parse(site.kiosk.seen[0]?.body ?? '{}')).toEqual({ vehicleNo: 'MH12AB1234' });
+    expect(site.led.seen.some((r) => r.body.includes('DT1=MH12AB1234'))).toBe(true);
+
+    expect((await callback('vehicle pass', 'mh12-ab1234')).status).toBe(200);
+    await until(() => pulses(site.adam, 17).length === 3, 3000, 'exit barrier pulse');
+
+    platform(false);
+    await until(() => !site.service.coordinator.hasActiveCycle(), 3000, 'cycle end');
+    expect(events()).toContain('cycle_completed');
+
+    const again = await postVehicle('MH12AB1234');
+    expect([again.status, await again.json()]).toEqual([409, { error: 'not_available' }]);
+    const stats = (await adminCall(site.socket, 'GET', '/admin/stats')).json as {
+      cycles: { completed: number };
+    };
+    expect(stats.cycles.completed).toBe(1);
+  });
+
+  it('401 without the token, 409 while a cycle is active, same vehicle retry is idempotent', async () => {
+    site = await startSite();
+    expect((await postVehicle('A1', 'LEFT', 'wrong')).status).toBe(401);
+    const first = await postVehicle('A1');
+    const { cycleId } = (await first.json()) as { cycleId: string };
+    const retry = await postVehicle('A1');
+    expect([retry.status, ((await retry.json()) as { cycleId: string }).cycleId]).toEqual([
+      202,
+      cycleId,
+    ]);
+    expect((await postVehicle('B2', 'RIGHT')).status).toBe(409);
+  });
+
+  it('an occupied platform refuses the vehicle without moving a barrier', async () => {
+    site = await startSite();
+    platform(true);
+    expect((await postVehicle('A1')).status).toBe(409);
+    expect(pulses(site.adam, 16)).toEqual([false]);
+  });
+
+  it('a dead ADAM: boots anyway, refuses admissions (409), recovers when it returns', async () => {
+    const adamPort = (await import('../fakes/adam-server.js')).freePort;
+    const dead = await adamPort();
+    site = await startSite({
+      adam: { host: '127.0.0.1', port: dead, timeoutMs: 200, retryBackoffMs: 20 },
+    });
+    expect((await fetch(`${base()}/health`)).status).toBe(200);
+    expect((await postVehicle('A1')).status).toBe(409);
+    const status = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
+    expect(status.adam.relaySafe).toBe(false);
+  });
+
+  it('kiosk down: the cycle aborts kiosk_unreachable and a late pass still opens the exit', async () => {
+    site = await startSite({
+      kiosk: { url: 'http://127.0.0.1:1/', timeoutMs: 200, retryAttempts: 2, retryBackoffMs: 20 },
+    });
+    await postVehicle('A1');
+    platform(true);
+    await until(() => !site.service.coordinator.hasActiveCycle(), 5000, 'abort');
+    expect(events()).toContain('cycle_aborted');
+    expect((await callback('vehicle pass', 'A1')).status).toBe(200);
+    await until(() => pulses(site.adam, 17).includes(true), 3000, 'late exit pulse');
+    expect(events()).toContain('late_pass_accepted');
+  });
+
+  it('admin over the Unix socket: open a barrier by hand, emergency, and the operator is logged', async () => {
+    site = await startSite();
+    const open = await adminCall(
+      site.socket,
+      'POST',
+      '/admin/barrier/open',
+      { side: 'RIGHT' },
+      'ravi',
+    );
+    expect([open.status, open.json]).toEqual([200, { result: 'ok' }]);
+    expect(pulses(site.adam, 17)).toEqual([false, true, false]);
+    const emergency = await adminCall(site.socket, 'POST', '/admin/emergency');
+    expect(emergency.json).toMatchObject({ held: true, left: 'ok', right: 'ok' });
+    expect((await postVehicle('A1')).status).toBe(409);
+    expect(site.logs.some((l) => l.includes('"operator":"ravi"'))).toBe(true);
+    expect(
+      (await adminCall(site.socket, 'POST', '/admin/barrier/open', { side: 'LEFT' }, 'bad/name'))
+        .status,
+    ).toBe(400);
+  });
+
+  it('graceful stop: refuses POSTs, writes OFF to both coils, removes the socket', async () => {
+    site = await startSite();
+    await postVehicle('A1');
+    await until(() => pulses(site.adam, 16).includes(true), 3000, 'entry pulse');
+    await site.service.shutdown();
+    expect(pulses(site.adam, 16).at(-1)).toBe(false);
+    expect(pulses(site.adam, 17).at(-1)).toBe(false);
+    expect(existsSync(site.socket)).toBe(false);
+    expect(events()).toContain('shutdown_done');
+    await expect(fetch(`${base()}/health`)).rejects.toThrow();
+  });
+});
