@@ -10,6 +10,8 @@ rows, cols = int(sys.argv[1]), int(sys.argv[2])
 pid, master = pty.fork()
 if pid == 0:
     os.environ["TERM"] = "xterm-256color"
+    # Ink prints only the last frame when CI is set, and a real operator terminal never has it
+    os.environ.pop("CI", None)
     os.execvp(sys.argv[3], sys.argv[3:])
 
 
