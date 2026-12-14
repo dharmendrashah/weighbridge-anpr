@@ -130,12 +130,12 @@ describe('TelnetLed', () => {
 });
 
 describe('HttpKioskClient', () => {
-  it('posts {"vehicleNo": display} and treats 200 as an ACK', async () => {
+  it('posts {"vehicleNo", "cycleId"} and treats 200 as an ACK', async () => {
     const { port, seen } = await serve((_r, res) => res.end('{}'));
     const kiosk = new HttpKioskClient(`http://127.0.0.1:${port}/`, 1000, new RecordingLogger());
-    expect(await kiosk.sendVehicleNumber('MH12 AB')).toBe('acked');
+    expect(await kiosk.sendVehicleNumber('MH12 AB', 'cyc-1')).toBe('acked');
     expect(seen[0]?.method).toBe('POST');
-    expect(JSON.parse(seen[0]?.body ?? '')).toEqual({ vehicleNo: 'MH12 AB' });
+    expect(JSON.parse(seen[0]?.body ?? '')).toEqual({ vehicleNo: 'MH12 AB', cycleId: 'cyc-1' });
     expect(seen[0]?.headers['content-type']).toBe('application/json');
   });
 
@@ -149,7 +149,7 @@ describe('HttpKioskClient', () => {
         `http://127.0.0.1:${no.port}/`,
         1000,
         new RecordingLogger(),
-      ).sendVehicleNumber('X'),
+      ).sendVehicleNumber('X', 'cyc-1'),
     ).toBe('failed');
     const hung = await serve(() => undefined);
     expect(
@@ -157,14 +157,14 @@ describe('HttpKioskClient', () => {
         `http://127.0.0.1:${hung.port}/`,
         150,
         new RecordingLogger(),
-      ).sendVehicleNumber('X'),
+      ).sendVehicleNumber('X', 'cyc-1'),
     ).toBe('failed');
     expect(
       await new HttpKioskClient(
         'http://127.0.0.1:1/',
         150,
         new RecordingLogger(),
-      ).sendVehicleNumber('X'),
+      ).sendVehicleNumber('X', 'cyc-1'),
     ).toBe('failed');
   });
 });

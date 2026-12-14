@@ -152,6 +152,30 @@ describe('aborts', () => {
     expect(h.barrier.opens).toEqual(['LEFT']);
   });
 
+  it('the cycle id is pushed to the kiosk and a callback echoing it is matched by id', async () => {
+    const h = createHarness();
+    const id = await toWeighment(h);
+    expect(h.kiosk.sentCycleIds).toEqual([id]);
+    expect(
+      await h.coordinator.reportWeighment({ kind: 'pass', key: null, cycleId: 'older-visit' }),
+    ).toBe('unmatched');
+    expect(h.barrier.opens).toEqual(['LEFT']);
+    expect(await h.coordinator.reportWeighment({ kind: 'pass', key: null, cycleId: id })).toBe(
+      'matched',
+    );
+    await h.reach('AWAITING_CLEAR');
+    expect(h.barrier.opens).toEqual(['LEFT', 'RIGHT']);
+  });
+
+  it('a cycle id outranks the number: a stale id with the right number is refused', async () => {
+    const h = createHarness();
+    await toWeighment(h);
+    const key = h.vehicle('MH12AB1234').key;
+    expect(await h.coordinator.reportWeighment({ kind: 'pass', key, cycleId: 'stale' })).toBe(
+      'unmatched',
+    );
+  });
+
   it('a failure without a number applies to the active cycle', async () => {
     const h = createHarness();
     await toWeighment(h);

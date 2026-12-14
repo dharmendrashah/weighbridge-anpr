@@ -9,12 +9,12 @@ export class HttpKioskClient implements KioskClient {
     private readonly logger: Logger,
   ) {}
 
-  async sendVehicleNumber(display: string): Promise<'acked' | 'failed'> {
+  async sendVehicleNumber(display: string, cycleId: string): Promise<'acked' | 'failed'> {
     try {
       const response = await fetch(this.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ vehicleNo: display }),
+        body: JSON.stringify({ vehicleNo: display, cycleId }),
         signal: AbortSignal.timeout(this.timeoutMs),
       });
       await response.body?.cancel();

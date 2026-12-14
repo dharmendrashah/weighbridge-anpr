@@ -69,7 +69,8 @@ export class PtySession {
     await this.pendingWrites;
     const lines: string[] = [];
     const buffer = this.term.buffer.active;
-    for (let y = 0; y < this.rows; y += 1) lines.push(buffer.getLine(y)?.translateToString(true) ?? '');
+    for (let y = 0; y < this.rows; y += 1)
+      lines.push(buffer.getLine(y)?.translateToString(true) ?? '');
     return lines.join('\n');
   }
 
@@ -78,7 +79,8 @@ export class PtySession {
     await this.pendingWrites;
     const buffer = this.term.buffer.active;
     const lines: string[] = [];
-    for (let y = 0; y < buffer.length; y += 1) lines.push(buffer.getLine(y)?.translateToString(true) ?? '');
+    for (let y = 0; y < buffer.length; y += 1)
+      lines.push(buffer.getLine(y)?.translateToString(true) ?? '');
     return lines.join('\n');
   }
 
@@ -123,7 +125,8 @@ export class PtySession {
   async waitExit(ms = 5000): Promise<{ code: number; atMs: number }> {
     const end = Date.now() + ms;
     while (this.exit === null) {
-      if (Date.now() > end) throw new Error(`did not exit within ${String(ms)} ms. Screen:\n${await this.screen()}`);
+      if (Date.now() > end)
+        throw new Error(`did not exit within ${String(ms)} ms. Screen:\n${await this.screen()}`);
       await new Promise((r) => setTimeout(r, 20));
     }
     return this.exit;

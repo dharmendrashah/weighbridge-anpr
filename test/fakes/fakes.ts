@@ -91,12 +91,14 @@ export class FakeAudio implements AudioPlayer {
 
 export class FakeKiosk implements KioskClient {
   sent: string[] = [];
+  sentCycleIds: string[] = [];
   results: ('acked' | 'failed')[] = [];
   defaultResult: 'acked' | 'failed' = 'acked';
   onSend: ((attempt: number) => void) | null = null;
 
-  sendVehicleNumber(display: string): Promise<'acked' | 'failed'> {
+  sendVehicleNumber(display: string, cycleId: string): Promise<'acked' | 'failed'> {
     this.sent.push(display);
+    this.sentCycleIds.push(cycleId);
     this.onSend?.(this.sent.length);
     return Promise.resolve(this.results.shift() ?? this.defaultResult);
   }

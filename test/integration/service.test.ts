@@ -63,7 +63,11 @@ describe('the whole service over real sockets', () => {
     );
     expect(pulses(site.adam, 16)).toEqual([false]);
     expect(pulses(site.adam, 17)).toEqual([false]);
-    await until(() => site.led.messages.filter((m) => m === '!@').length >= 2, 3000, 'LED blanking');
+    await until(
+      () => site.led.messages.filter((m) => m === '!@').length >= 2,
+      3000,
+      'LED blanking',
+    );
     expect((await fetch(`${base()}/health`)).status).toBe(200);
     const status = await adminCall(site.socket, 'GET', '/admin/status');
     const parsed = statusSchema.parse(status.json);
@@ -84,7 +88,10 @@ describe('the whole service over real sockets', () => {
 
     platform(true);
     await until(() => site.kiosk.seen.length === 1, 3000, 'kiosk push');
-    expect(JSON.parse(site.kiosk.seen[0]?.body ?? '{}')).toEqual({ vehicleNo: 'MH12AB1234' });
+    expect(JSON.parse(site.kiosk.seen[0]?.body ?? '{}')).toEqual({
+      vehicleNo: 'MH12AB1234',
+      cycleId: ((await accepted.clone().json()) as { cycleId: string }).cycleId,
+    });
     await until(() => site.led.messages.includes('!MH12AB1234@'), 3000, 'LED shows the vehicle');
 
     expect((await callback('vehicle pass', 'mh12-ab1234')).status).toBe(200);

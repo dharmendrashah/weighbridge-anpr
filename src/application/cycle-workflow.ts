@@ -171,7 +171,7 @@ export class CycleWorkflow {
       if (this.forceRequested(cycle, log)) return null;
       if (this.weighmentReported(cycle)) break;
       cycle.kioskAttempt = attempt;
-      const result = await this.d.kiosk.sendVehicleNumber(cycle.number.display);
+      const result = await this.d.kiosk.sendVehicleNumber(cycle.number.display, cycle.cycleId);
       log.info('kiosk_sent', { attempt, result });
       if (result === 'acked') acked = true;
       if (acked || this.weighmentReported(cycle)) break;

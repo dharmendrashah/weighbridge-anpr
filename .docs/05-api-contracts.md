@@ -107,6 +107,13 @@ Request, failure:
 | `message` | Compared case-insensitively after trim. Success: `vehicle pass`, `pass`, `success`. Failure: `vehicle failed`, `vehicle fail`, `failed`, `fail`. Anything else (or missing) is `400`. |
 | `data.vehicleNo` | A string, **or** a finite integer within the JS safe-integer range. Normalised before matching. **Required for a success outcome** (missing, `null`, boolean, object, array or an out-of-range number is `400`). Optional for a failure outcome. |
 | `data.weight`, `data.backendId` | Optional, any scalar. Logged only. |
+| `data.cycleId` | Optional string, 1–100 chars. The id the controller sent in its push to the kiosk. If present it **outranks the number**: the callback matches only the active cycle (or the late-pass memory) with that exact id, so a callback from an earlier visit of the same plate is refused. If absent, matching falls back to the number, as before. `vehicleNo` is still required for a success. |
+
+**Cycle id.** The controller creates it, one per visit (ANPR stays dumb and sends
+only the plate and side). It is returned in the `202`, pushed to the kiosk as
+`{"vehicleNo", "cycleId"}`, and is on every log line of the cycle. A kiosk that
+ignores the extra field changes nothing. A kiosk that echoes it back in
+`data.cycleId` gets exact matching.
 
 The legacy `{"msg": "success"}` body from the reference is **not** accepted
 (YAGNI). The `message` shape comes from the reference and is still confirmed at

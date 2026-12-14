@@ -133,9 +133,9 @@ export class MeteredKiosk implements KioskClient {
     private readonly clock: Clock,
   ) {}
 
-  async sendVehicleNumber(display: string): Promise<'acked' | 'failed'> {
+  async sendVehicleNumber(display: string, cycleId: string): Promise<'acked' | 'failed'> {
     const started = this.clock.monotonicMs();
-    const result = await this.inner.sendVehicleNumber(display);
+    const result = await this.inner.sendVehicleNumber(display, cycleId);
     this.metrics.device('kiosk', result === 'acked', this.clock.monotonicMs() - started);
     return result;
   }

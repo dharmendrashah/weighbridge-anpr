@@ -26,6 +26,8 @@ export interface WeighmentReport {
   readonly kind: 'pass' | 'failed';
   /** Normalised key, or null for a failure that carries no number. */
   readonly key: string | null;
+  /** The cycle id we pushed to the kiosk, when the kiosk sends it back. It outranks the number. */
+  readonly cycleId?: string | null;
   readonly details?: LogFields;
 }
 export type CallbackResult = 'matched' | 'late_pass' | 'unmatched' | 'shutting_down';
@@ -68,6 +70,7 @@ export interface CoordinatorDeps {
 }
 
 interface LateAbort {
+  readonly cycleId: string;
   readonly number: VehicleNumber;
   readonly side: Side;
   readonly atMs: number;
@@ -258,7 +261,12 @@ export class CycleCoordinator {
         });
       }
     } else if (reason !== null && LATE_PASS_REASONS.has(reason)) {
-      this.lastAbort = { number: cycle.number, side: cycle.side, atMs: now };
+      this.lastAbort = {
+        cycleId: cycle.cycleId,
+        number: cycle.number,
+        side: cycle.side,
+        atMs: now,
+      };
     }
 
     this.observer.cycleFinished({
@@ -287,7 +295,11 @@ export class CycleCoordinator {
     if (cycle !== null) {
       if (cycle.kind !== 'full' || !cycle.pushStarted) return 'unmatched';
       const matches =
-        report.key === null ? report.kind === 'failed' : report.key === cycle.number.key;
+        report.cycleId != null
+          ? report.cycleId === cycle.cycleId
+          : report.key === null
+            ? report.kind === 'failed'
+            : report.key === cycle.number.key;
       if (!matches || !cycle.weighment.resolve({ kind: report.kind })) return 'unmatched';
       this.d.logger.info('weighment_reported', {
         cycleId: cycle.cycleId,
@@ -303,7 +315,9 @@ export class CycleCoordinator {
     const { clock } = this.d;
     const memory = this.lastAbort;
     if (report.kind !== 'pass' || report.key === null || memory === null) return 'unmatched';
-    if (report.key !== memory.number.key || this.lateRemainingMs(memory) <= 0) return 'unmatched';
+    const same =
+      report.cycleId != null ? report.cycleId === memory.cycleId : report.key === memory.number.key;
+    if (!same || this.lateRemainingMs(memory) <= 0) return 'unmatched';
 
     const cycle = new Cycle(memory.number, memory.side, 'exit_only', clock.monotonicMs());
     this.active = cycle;

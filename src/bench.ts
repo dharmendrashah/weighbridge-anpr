@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { get } from 'node:http';
 import { createInterface } from 'node:readline/promises';
 import type { Logger } from './application/ports/logger.js';
@@ -154,7 +155,7 @@ async function main(): Promise<void> {
       if (first === undefined) fail(USAGE);
       await refuseIfServiceRuns(config);
       const kiosk = new HttpKioskClient(config.kiosk.url, config.kiosk.timeoutMs, logger);
-      process.stdout.write(`kiosk: ${await kiosk.sendVehicleNumber(first)}\n`);
+      process.stdout.write(`kiosk: ${await kiosk.sendVehicleNumber(first, randomUUID())}\n`);
       return;
     }
     default:

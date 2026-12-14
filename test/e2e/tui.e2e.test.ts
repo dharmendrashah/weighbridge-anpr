@@ -23,7 +23,11 @@ function tui(args: string[] = ['--operator', 'tester'], rows = 40, cols = 120): 
   return session;
 }
 
-async function eventually(condition: () => Promise<boolean>, what: string, ms = 5000): Promise<void> {
+async function eventually(
+  condition: () => Promise<boolean>,
+  what: string,
+  ms = 5000,
+): Promise<void> {
   const end = Date.now() + ms;
   while (!(await condition())) {
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
@@ -116,7 +120,14 @@ describe('the operator prompt', () => {
 
 describe('the controller is away', () => {
   it('says why, keeps the keys alive and reconnects', async () => {
-    const s = new PtySession(['node', 'dist/tui.js', '--operator', 'tester', '--socket', '/tmp/wb-none.sock']);
+    const s = new PtySession([
+      'node',
+      'dist/tui.js',
+      '--operator',
+      'tester',
+      '--socket',
+      '/tmp/wb-none.sock',
+    ]);
     sessions.push(s);
     await s.waitFor('DISCONNECTED');
     await s.type('?');
@@ -227,7 +238,10 @@ describe('terminal size', () => {
     await s.type('l', 60);
     await s.waitFor('Open the LEFT barrier');
     s.resize(20, 80);
-    await eventually(async () => (await s.everything()).includes('terminal too small'), 'too small');
+    await eventually(
+      async () => (await s.everything()).includes('terminal too small'),
+      'too small',
+    );
     await s.type('y', 60);
     await new Promise((r) => setTimeout(r, 300));
     expect(site.adam.writes.filter((w) => w.on)).toHaveLength(0);
@@ -249,7 +263,10 @@ describe('terminal size', () => {
     const s = tui(['--operator', 'tester'], 40, 120);
     await dashboard(s);
     s.resize(20, 80);
-    await eventually(async () => (await s.everything()).includes('terminal too small'), 'too small');
+    await eventually(
+      async () => (await s.everything()).includes('terminal too small'),
+      'too small',
+    );
     await s.type('?', 30);
     await new Promise((r) => setTimeout(r, 200));
     s.resize(40, 120);
