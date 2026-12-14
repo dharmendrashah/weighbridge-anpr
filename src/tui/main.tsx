@@ -22,6 +22,8 @@ async function askOperator(): Promise<string> {
     }
   } finally {
     rl.close();
+    // rl.close() pauses stdin, and Ink then never sees a key
+    process.stdin.resume();
   }
 }
 

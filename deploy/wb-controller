@@ -75,7 +75,9 @@ wait_healthy() {
 }
 
 # Prints the HTTP port when config.json is valid for the given version, else the reason on stderr.
+# A config.json copied in by hand is often root-owned and unreadable by the container, so fix that first.
 validate_config() {
+  fix_config_permissions
   docker run --rm --network none -v "$WB_HOME/config:/app/config:ro" \
     "$(env_get WB_IMAGE):$1" node dist/checkconfig.js
 }

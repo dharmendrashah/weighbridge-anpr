@@ -205,7 +205,7 @@ packet, are not used and not carried over.
 
 | Direction | Call | Notes |
 |-----------|------|-------|
-| Controller → kiosk | `POST <kiosk.url>` body `{"vehicleNo": "<number>"}`, `Content-Type: application/json` | HTTP 200 = ACK. Reference default `http://172.19.22.24:1234/` (**ASSUMED**). |
+| Controller → kiosk | `POST <kiosk.url>` body `{"vehicleNo": "<number>"}`, `Content-Type: application/json` | HTTP 200 = ACK. Reference default `http://172.19.22.25:5555/` (**ASSUMED**). |
 | Kiosk → controller | `POST /vehicle-pass` | Payload and rules in [05](05-api-contracts.md). |
 
 ## 7. Best-effort vs critical devices

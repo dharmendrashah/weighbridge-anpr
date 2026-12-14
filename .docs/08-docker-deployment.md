@@ -120,7 +120,7 @@ runs with `audio.enabled` set to `false`.
 - **Commissioning check:** call `/vehicle-pass` from a third host and confirm
   `403`. Call it from the kiosk and confirm it is **not** `403` (source IP
   preserved).
-- Outbound: ADAM `:502`, LED `:80`, kiosk `:1234` (**ASSUMED**).
+- Outbound: ADAM `:502`, LED `:80`, kiosk `:5555` (**ASSUMED**).
 - Keep `config.json` out of git (commit only `config.example.json`). It holds `auth.*` and the LED passwords, like the ANPR `config.json`.
 - Mount the directory read-only at `/app/config`. Edit the file and restart the container to apply changes.
 - One `config/` directory and one compose project per weighbridge.

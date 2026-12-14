@@ -34,7 +34,7 @@ One JSON file, `config.json`, in the same spirit as the ANPR project's
   "weighbridgeId": "WB-01",
   "logLevel": "info",
   "http": { "host": "0.0.0.0", "port": 8080,
-            "vehiclePassAllowFrom": ["172.19.22.24"] },
+            "vehiclePassAllowFrom": ["172.19.22.25"] },
   "auth": { "anprToken": "change-me" },
   "adam": { "host": "172.19.22.7", "port": 502, "unitId": 1,
             "timeoutMs": 2000, "retryAttempts": 3, "retryBackoffMs": 200 },
@@ -43,14 +43,14 @@ One JSON file, `config.json`, in the same spirit as the ANPR project's
                "pollIntervalMs": 100, "idlePollIntervalMs": 5000 },
   "led": {
     "enabled": true, "timeoutMs": 3000,
-    "left":  { "host": "172.19.22.9",  "port": 80, "username": "admin", "password": "admin" },
-    "right": { "host": "172.19.22.10", "port": 80, "username": "admin", "password": "admin" }
+    "left":  { "host": "172.19.22.10", "port": 80, "username": "admin", "password": "admin" },
+    "right": { "host": "172.19.22.9", "port": 80, "username": "admin", "password": "admin" }
   },
   "audio": {
     "enabled": true, "playTimeoutMs": 10000,
     "clips": { "moveForward": "assets/audio/move-forward.wav" }
   },
-  "kiosk": { "url": "http://172.19.22.24:1234/", "timeoutMs": 5000,
+  "kiosk": { "url": "http://172.19.22.25:5555/", "timeoutMs": 5000,
              "retryAttempts": 3, "retryBackoffMs": 1000 },
   "cycle": { "positionStableMs": 5000, "positionTimeoutS": 180,
              "weighmentTimeoutS": 300, "clearStableMs": 3000, "clearTimeoutS": 120,
@@ -117,7 +117,7 @@ site sets its own.
 
 | Key | Default | Notes |
 |-----|---------|-------|
-| `kiosk.url` | **required** | `http://172.19.22.24:1234/` at the reference site, **ASSUMED**. |
+| `kiosk.url` | **required** | `http://172.19.22.25:5555/` at the reference site, **ASSUMED**. |
 | `kiosk.timeoutMs` | `5000` | Per attempt. |
 | `kiosk.retryAttempts` | `3` | **Total attempts.** |
 | `kiosk.retryBackoffMs` | `1000` | Linear. |

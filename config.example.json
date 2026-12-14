@@ -1,7 +1,7 @@
 {
   "weighbridgeId": "WB-01",
   "logLevel": "info",
-  "http": { "host": "0.0.0.0", "port": 8080, "vehiclePassAllowFrom": ["172.19.22.24"] },
+  "http": { "host": "0.0.0.0", "port": 8080, "vehiclePassAllowFrom": ["172.19.22.25"] },
   "auth": { "anprToken": "change-me" },
   "adam": {
     "host": "172.19.22.7",
@@ -16,8 +16,8 @@
   "led": {
     "enabled": true,
     "timeoutMs": 3000,
-    "left": { "host": "172.19.22.9", "port": 80 },
-    "right": { "host": "172.19.22.10", "port": 80 }
+    "left": { "host": "172.19.22.10", "port": 80 },
+    "right": { "host": "172.19.22.9", "port": 80 }
   },
   "audio": {
     "enabled": true,
@@ -25,7 +25,7 @@
     "clips": { "moveForward": "assets/audio/move-forward.wav" }
   },
   "kiosk": {
-    "url": "http://172.19.22.24:1234/",
+    "url": "http://172.19.22.25:5555/",
     "timeoutMs": 5000,
     "retryAttempts": 3,
     "retryBackoffMs": 1000
