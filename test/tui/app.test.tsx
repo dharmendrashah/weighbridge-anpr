@@ -31,7 +31,7 @@ function mount(api = new FakeApi(), options: { readonly?: boolean; size?: typeof
   const press = async (keys: string) => {
     for (const key of keys) {
       view.stdin.write(key);
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 60));
     }
   };
   return { api, frame, seen, press, view };
@@ -246,7 +246,9 @@ describe('actions', () => {
     await seen('LED RIGHT: text');
     await press(`  ${'A'.repeat(40)}  \r`);
     await seen('LED RIGHT: written');
-    await press('tl\r');
+    await press('tl');
+    await seen('LED LEFT: text');
+    await press('\r');
     await seen('LED LEFT: cleared');
     expect(api.calls).toEqual([
       ['led', 'RIGHT', 'A'.repeat(30)],
