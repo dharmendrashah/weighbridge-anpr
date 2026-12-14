@@ -166,6 +166,10 @@ const text = (fields: Event['fields'], key: string): string => {
   const value = fields[key];
   return typeof value === 'string' || typeof value === 'number' ? String(value) : '?';
 };
+const seconds = (fields: Event['fields'], key: string): string => {
+  const value = fields[key];
+  return typeof value === 'number' ? `${Math.round(value / 1000)} s` : '?';
+};
 const barrier = (fields: Event['fields']): string => `${text(fields, 'side')} barrier`;
 
 const EVENT_TEXT: Record<string, (fields: Event['fields']) => string> = {
@@ -183,6 +187,30 @@ const EVENT_TEXT: Record<string, (fields: Event['fields']) => string> = {
   platform_clear: () => 'The platform is clear',
   sensors_unknown: () => 'The sensors cannot be read: check the ADAM input wiring',
   cycle_started: (f) => `Cycle started for ${text(f, 'vehicleNumber')} (${text(f, 'side')})`,
+  barrier_opened: (f) =>
+    text(f, 'which') === 'exit'
+      ? `Exit barrier opened for ${text(f, 'vehicleNumber')}`
+      : `${text(f, 'vehicleNumber')} may drive in (entry barrier opened)`,
+  positioned: (f) =>
+    `${text(f, 'vehicleNumber')} is in position (waited ${seconds(f, 'waitedMs')})`,
+  kiosk_sent: (f) =>
+    text(f, 'result') === 'acked'
+      ? `Number ${text(f, 'vehicleNumber')} sent to the kiosk, it acknowledged`
+      : `Kiosk did not acknowledge ${text(f, 'vehicleNumber')} (try ${text(f, 'attempt')})`,
+  vehicle_pass: (f) =>
+    `Kiosk answered for ${text(f, 'vehicleNumber')}: weighment ${text(f, 'outcome') === 'failed' ? 'FAILED' : 'passed'}`,
+  led_show_ok: (f) => `${text(f, 'side')} LED sign shows ${text(f, 'vehicleNumber')}`,
+  led_show_failed: (f) =>
+    `${text(f, 'side')} LED sign could not show the number: check its power, cable and IP`,
+  audio_play_ok: (f) => `${text(f, 'side')} speaker played the message`,
+  audio_play_failed: (f) => `${text(f, 'side')} speaker could not play: check the sound output`,
+  cycle_forced: (f) => `Cycle for ${text(f, 'vehicleNumber')} continued by an operator`,
+  clear_timeout: (f) =>
+    `Platform did not clear after ${seconds(f, 'waitedMs')}: released anyway, check the sensors`,
+  cycle_completed: (f) =>
+    `Cycle finished for ${text(f, 'vehicleNumber')} in ${seconds(f, 'totalMs')}`,
+  cycle_aborted: (f) =>
+    `Cycle STOPPED for ${text(f, 'vehicleNumber')} after ${seconds(f, 'totalMs')}: ${abortText(text(f, 'reason'))}`,
   admission_rejected: (f) => {
     const reason = text(f, 'reason');
     return `Truck refused: ${REJECT_TEXT[reason] ?? reason}`;

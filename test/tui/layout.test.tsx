@@ -154,6 +154,48 @@ describe('plain messages', () => {
     expect(eventText(at('barrier_pulse', { side: 'LEFT' }))).toBe('LEFT barrier opened');
     expect(eventText(at('something_new'))).toBeNull();
   });
+
+  it('every event of a cycle has a sentence, and an abort says why', () => {
+    const at = (event: string, fields: Record<string, unknown>) => ({
+      seq: 1,
+      ts: 'x',
+      level: 'info' as const,
+      event,
+      fields: { vehicleNumber: 'TEST1234', side: 'LEFT', ...fields },
+    });
+    expect(eventText(at('cycle_aborted', { reason: 'vehicle_left', totalMs: 161269.2 }))).toBe(
+      'Cycle STOPPED for TEST1234 after 161 s: the truck left before weighing',
+    );
+    expect(eventText(at('cycle_completed', { totalMs: 90000 }))).toBe(
+      'Cycle finished for TEST1234 in 90 s',
+    );
+    expect(eventText(at('positioned', { waitedMs: 52719.2 }))).toBe(
+      'TEST1234 is in position (waited 53 s)',
+    );
+    expect(eventText(at('kiosk_sent', { attempt: 2, result: 'failed' }))).toBe(
+      'Kiosk did not acknowledge TEST1234 (try 2)',
+    );
+    expect(eventText(at('barrier_opened', { which: 'exit' }))).toBe(
+      'Exit barrier opened for TEST1234',
+    );
+    expect(eventText(at('audio_play_failed', {}))).toBe(
+      'LEFT speaker could not play: check the sound output',
+    );
+    for (const name of [
+      'barrier_opened',
+      'positioned',
+      'kiosk_sent',
+      'vehicle_pass',
+      'led_show_ok',
+      'led_show_failed',
+      'audio_play_ok',
+      'audio_play_failed',
+      'cycle_forced',
+      'clear_timeout',
+    ]) {
+      expect(eventText(at(name, {}))).not.toBeNull();
+    }
+  });
 });
 
 describe('the frame is shorter than the terminal', () => {

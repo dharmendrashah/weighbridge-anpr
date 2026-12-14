@@ -41,7 +41,7 @@ describe('panes', () => {
   it('shows every pane for a cycle in progress', async () => {
     const { frame, seen } = mount();
     await seen('EVENTS');
-    await seen('vehicle_pass');
+    await seen('Kiosk answered');
     const text = frame();
     expect(text).toContain('WB-01');
     expect(text).toContain('RUNNING');
@@ -303,7 +303,7 @@ describe('read-only keys', () => {
     const { press, seen, frame } = mount();
     await seen('led_failed');
     await press('/warn\r');
-    await waitFor(() => !frame().includes('vehicle_pass'), 'filter applied');
+    await waitFor(() => !frame().includes('Kiosk answered'), 'filter applied');
     expect(frame()).toContain('filter: warn');
     expect(frame()).toContain('led_failed');
     await press('p');

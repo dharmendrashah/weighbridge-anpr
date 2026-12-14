@@ -115,7 +115,10 @@ of the header piled up on the screen. The rules:
 `src/tui/guidance.ts` holds every sentence: the state words, abort and
 refusal reasons, the event sentences, and `attention(status)`, which builds
 the message list. A sentence says what is wrong, what it means for the
-operator and, when there is one, the key to press. Examples:
+operator and, when there is one, the key to press. Every event of a cycle
+has a sentence, so an abort reads `Cycle STOPPED for MH12AB1234 after 161 s:
+the truck left before weighing`. Only an event that has no sentence is shown
+raw. Examples:
 
 | Situation | Message |
 |-----------|---------|
