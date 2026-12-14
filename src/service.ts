@@ -32,7 +32,7 @@ import { EventRing } from './infrastructure/logging/event-ring.js';
 import { PinoLogger } from './infrastructure/logging/pino-logger.js';
 import { SystemClock } from './infrastructure/system-clock.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 /** Time the barrier gets to write OFF to every coil on a normal stop (07 §4). */
 export const SHUTDOWN_RELAY_BUDGET_MS = 6000;
