@@ -2,6 +2,10 @@ import { Box, Text, useInput } from 'ink';
 import { useState } from 'react';
 import type { AdminSide } from '../../admin-contract/index.js';
 
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+const NEWLINE = /[\r\n]/;
+
 function Frame({
   title,
   color,
@@ -39,7 +43,7 @@ export function Confirm({
   onCancel: () => void;
 }) {
   useInput((input) => {
-    if (input === 'y') onYes();
+    if (input.toLowerCase() === 'y') onYes();
     else onCancel();
   });
   return (
@@ -60,8 +64,9 @@ export function YesNo({
   onCancel: () => void;
 }) {
   useInput((input) => {
-    if (input === 'y') onAnswer(true);
-    else if (input === 'n') onAnswer(false);
+    const answer = input.toLowerCase();
+    if (answer === 'y') onAnswer(true);
+    else if (answer === 'n') onAnswer(false);
     else onCancel();
   });
   return (
@@ -81,8 +86,9 @@ export function PickSide({
   onCancel: () => void;
 }) {
   useInput((input) => {
-    if (input === 'l') onPick('LEFT');
-    else if (input === 'r') onPick('RIGHT');
+    const side = input.toLowerCase();
+    if (side === 'l') onPick('LEFT');
+    else if (side === 'r') onPick('RIGHT');
     else onCancel();
   });
   return (
@@ -111,12 +117,22 @@ export function TextPrompt({
 }) {
   const [text, setText] = useState('');
   useInput((input, key) => {
-    if (key.escape) onCancel();
-    else if (key.return) {
-      if (accept && !accept(text)) onCancel();
-      else onSubmit(text);
-    } else if (key.backspace || key.delete) setText((t) => t.slice(0, -1));
-    else if (!key.ctrl && !key.meta && input !== '') setText((t) => t + input);
+    if (key.escape) {
+      onCancel();
+      return;
+    }
+    if (key.backspace || key.delete) {
+      setText((t) => t.slice(0, -1));
+      return;
+    }
+    if (key.ctrl || key.meta) return;
+    // A paste arrives as one chunk, a trailing newline included. Control characters never get in.
+    const submit = key.return || NEWLINE.test(input);
+    const typed = text + (input.split(NEWLINE)[0] ?? '').replace(CONTROL, '');
+    if (submit) {
+      if (accept && !accept(typed)) onCancel();
+      else onSubmit(typed);
+    } else setText(typed);
   });
   return (
     <Frame title={title} {...(danger ? { color: 'red' } : {})}>

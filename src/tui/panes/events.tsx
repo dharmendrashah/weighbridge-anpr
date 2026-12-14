@@ -1,6 +1,7 @@
 import { Box, Text } from 'ink';
 import type { AdminEvents } from '../../admin-contract/index.js';
 import { wallClock } from '../format.js';
+import { eventText } from '../guidance.js';
 
 type Event = AdminEvents['events'][number];
 
@@ -16,8 +17,10 @@ const compact = (fields: Event['fields']): string =>
 
 export function matchesFilter(event: Event, filter: string): boolean {
   if (filter === '') return true;
-  if (filter === event.level) return true;
-  return `${event.event} ${compact(event.fields)}`.includes(filter);
+  const wanted = filter.toLowerCase();
+  if (wanted === event.level) return true;
+  const words = `${event.event} ${compact(event.fields)} ${eventText(event) ?? ''}`;
+  return words.toLowerCase().includes(wanted);
 }
 
 export function EventsPane({
@@ -26,22 +29,32 @@ export function EventsPane({
   paused,
   rows,
   width,
+  line,
 }: {
   events: readonly Event[];
   filter: string;
   paused: boolean;
   rows: number;
   width: number;
+  /** The result of the last action, or the action in progress when `ok` is null. */
+  line: { ok: boolean | null; text: string } | null;
 }) {
   const shown = events.filter((e) => matchesFilter(e, filter)).slice(-rows);
   return (
     <Box flexDirection="column" borderStyle="single" paddingX={1}>
-      <Text bold>
-        EVENTS {paused ? '(paused) ' : '(live) '}filter: {filter === '' ? 'all' : filter}
-      </Text>
+      <Box gap={2}>
+        <Text bold>
+          EVENTS {paused ? '(paused) ' : '(live) '}filter: {filter === '' ? 'all' : filter}
+        </Text>
+        {line !== null && (
+          <Text color={line.ok === null ? 'yellow' : line.ok ? 'green' : 'red'} wrap="truncate-end">
+            {line.text}
+          </Text>
+        )}
+      </Box>
       {shown.map((e) => (
         <Text key={e.seq} {...colourOf(e.level)} wrap="truncate-end">
-          {`${wallClock(e.ts)} ${e.level.padEnd(5)} ${e.event} ${compact(e.fields)}`.slice(
+          {`${wallClock(e.ts)} ${e.level.padEnd(5)} ${eventText(e) ?? `${e.event} ${compact(e.fields)}`}`.slice(
             0,
             width - 4,
           )}

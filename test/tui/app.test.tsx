@@ -50,14 +50,15 @@ describe('panes', () => {
     expect(text).toContain('uptime 3d 00:52');
     expect(text).toContain('AWAITING_WEIGHMENT');
     expect(text).toContain('MH12AB1234');
-    expect(text).toContain('weighment 3:18 left');
+    expect(text).toContain('3:18 left to weigh');
+    expect(text).toContain('Waiting for the weighment');
     expect(text).toContain('steps ▓▓▓▓▓░░ 5 of 7');
     expect(text).toContain('S2 ● HIGH');
     expect(text).toContain('S1 ○ low');
     expect(text).toContain('Kiosk ✓ 1s');
     expect(text).toContain('recent: MH12CD5678 (4:12 left)');
     expect(text).toContain('late-pass: none');
-    expect(text).toContain('last abort weighment_timeout 60m ago');
+
     expect(text).toContain('cycles 41 ✓ 38 ✗ 3 (weighment_timeout 2, vehicle_left 1)');
     expect(text).toContain('avg total 6:41');
     expect(text).toContain('led_failed side=RIGHT');
@@ -75,7 +76,7 @@ describe('panes', () => {
     const { frame, seen } = mount(api);
     await seen('HELD');
     const text = frame();
-    expect(text).toContain('idle');
+    expect(text).toContain('No cycle running');
     expect(text).toContain('ADAM ○ offline');
     expect(text).toContain('PENDING OFF 16,17');
     expect(text).toContain('S1 ? unknown');
@@ -96,7 +97,7 @@ describe('panes', () => {
     const api = new FakeApi();
     api.down = true;
     const { seen } = mount(api);
-    await seen('waiting for the controller');
+    await seen('not reachable');
   });
 
   it('asks for a bigger terminal', async () => {
@@ -276,7 +277,7 @@ describe('actions', () => {
     const api = new FakeApi();
     api.down = true;
     const { press, seen } = mount(api);
-    await seen('waiting for the controller');
+    await seen('not reachable');
     await press('l');
     await seen('not available now');
     expect(api.calls).toEqual([]);

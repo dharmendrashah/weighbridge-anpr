@@ -57,19 +57,21 @@ Minimum terminal size 100 × 30. Below that the TUI shows "terminal too small".
 ```
 ┌ WB-01 ──── RUNNING ── ADAM ● online ── relays safe ── uptime 3d 04:12 ── 14:32:07 ┐
 │ CYCLE                              │ SENSORS               DEVICES                 │
-│ AWAITING_WEIGHMENT  LEFT           │ S1 ○ low              Barrier L idle  R idle  │
-│ MH12AB1234   cycle 8f3a…           │ S2 ● HIGH  12 s       LED   L ✓ 3s   R ✓ 40s  │
-│ elapsed 01:42   weighment 03:18 left│ S3 ○ low             Audio L ✓ 3s   R –      │
-│ steps ▓▓▓▓▓▓░░░░ 4 of 7            │ read age 0.1 s        Kiosk ✓ last 1.2 s      │
+│ AWAITING_WEIGHMENT LEFT · MH12AB1234│ S1 ○ low              Barrier L idle  R idle  │
+│ Waiting for the weighment          │ S2 ● HIGH  12 s       LED   L ✓ 3s   R ✓ 40s  │
+│ elapsed 1:42 · 3:18 left to weigh  │ S3 ○ low              Audio L ✓ 3s   R –      │
+│ steps ▓▓▓▓▓░░ 5 of 7               │ read age 0.1 s        Kiosk ✓ last 1.2 s      │
 ├────────────────────────────────────┴───────────────────────────────────────────────┤
 │ GUARDS  cooldown 0s │ recent: MH12CD5678 (4:12 left) │ late-pass: none             │
 ├ PERFORMANCE (since process start) ─────────────────────────────────────────────────┤
-│ cycles 41  ✓ 38  ✗ 3 (weighment_timeout 2, vehicle_left 1)   202:41  409:327        │
-│ avg total 06:41 │ position 0:34 │ weighment 4:50 │ clear 0:52 │ p95 total 9:12      │
-│ last 10: 06:12✓ 07:01✓ 05:48✓ 03:00✗ …                                             │
-├ EVENTS (live)  level: all ─────────────────────────────────────────────────────────┤
-│ 14:31:59 info  vehicle_pass cycle=8f3a weight=41230                                │
-│ 14:32:03 warn  led_failed side=RIGHT timeout                                       │
+│ cycles 41  ✓ 38  ✗ 3 (weighment_timeout 2, vehicle_left 1)  replies 202×41        │
+│ avg total 6:41 │ position 0:34 │ weighment 4:50 │ clear 0:52 │ p95 total 9:12      │
+│ last 10: 6:12✓ 7:01✓ 5:48✓ 3:00✗ …                    (only on a tall terminal)  │
+├ messages (only when something needs attention) ────────────────────────────────────┤
+│ ✗ ADAM unreachable: check its power and network cable. Sensors and barriers are down.│
+├ EVENTS (live)  filter: all   Open LEFT: pulse ok ──────────────────────────────────┤
+│ 14:31:59 info  Kiosk reported the weighment: pass                                  │
+│ 14:32:03 warn  RIGHT LED sign did not answer: check its power, cable and IP        │
 ├────────────────────────────────────────────────────────────────────────────────────┤
 │ [L]open L [R]open R [B]both [X]reset [F]force finish [E]EMERGENCY [H]hold [K]relays OFF│
 │ [G]guards [T]LED [S]speaker [/]filter [P]pause [?]help [Q]quit                      │
@@ -81,13 +83,51 @@ Minimum terminal size 100 × 30. Below that the TUI shows "terminal too small".
 | Pane | Shows | Source |
 |------|-------|--------|
 | Header | `weighbridgeId`, mode `RUNNING` / `HELD` (red) / `SHUTTING_DOWN`, ADAM online or offline, relays safe or **pending OFF** (red, with the coils), uptime, wall clock, `DISCONNECTED` banner | status |
-| Cycle | State, side, vehicle number, `cycleId`, elapsed, the **active deadline and its remaining time** (position, weighment or clear), kiosk push attempt, step bar. `idle` when no cycle. Also the last abort (reason, age) | status |
+| Cycle | Always four lines. Running: state, side, vehicle number; the state in words; elapsed, the **active deadline and its time left** (to stop, to weigh, to leave), kiosk push attempt; step bar. Idle: `No cycle running`, **`VEHICLE ON THE PLATFORM (S3 high 10m)`** (yellow) when any position sensor is high, otherwise "Platform clear" or "Platform state unknown"; what the controller is waiting for (ANPR, cooldown, hold); the last abort in words | status |
+| Messages | Plain-language problems with what to do, most urgent first (see §2.2). Not drawn when nothing needs attention. If they do not fit, the last line says "… and N more" | status |
 | Sensors | S1, S2, S3 each `high` / `low` / `unknown` with the time since the last change, plus the age of the read. `unknown` is yellow, never drawn as low | status |
 | Devices | Barrier per side (idle or pulsing), LED and audio per side (last result and age), kiosk (last push result and age) | status |
 | Guards | Cooldown remaining, recent list (number and time left), late-pass memory (number, time left) | status |
 | Performance | Counts, abort reasons, admission counters, averages and p95 per phase, last 10 cycles with a detail view (`Enter`) | stats |
-| Events | The latest log events, colour by level, filterable by level or `cycleId`, pausable | events |
+| Events | The latest log events told in words (an unknown event stays raw), colour by level, filterable by level, event name, field value or the words shown (case does not matter), pausable. The result of the last action is shown on the title line | events |
 | Action bar | Keys. A key is greyed when the current state does not allow it (the server is still the authority) | status |
+
+### 2.1 Layout rules (the terminal has a fixed height)
+
+Ink redraws by erasing the lines it drew last. It cannot erase lines that
+have scrolled off the top, so a frame as tall as the terminal leaves copies
+of the header piled up on the screen. The rules:
+
+1. The frame is always **shorter than the terminal** (at least one row free).
+   Every pane has a known height; only the events list and the messages box
+   are flexible (`src/tui/layout.ts`).
+2. A **dialog replaces the events and the key list**. Help and the last cycles
+   **replace the whole dashboard**. Nothing is drawn below the dashboard.
+3. The result of an action (and "working …") is shown on the events title
+   line, so it adds no row.
+4. Below 100 × 30 only "terminal too small" is shown, any open dialog is
+   closed and only `q` works.
+5. The performance pane drops its "last 10" line below 40 rows.
+6. Resizing is left to Ink (it clears the screen when the width shrinks).
+
+### 2.2 Messages
+
+`src/tui/guidance.ts` holds every sentence: the state words, abort and
+refusal reasons, the event sentences, and `attention(status)`, which builds
+the message list. A sentence says what is wrong, what it means for the
+operator and, when there is one, the key to press. Examples:
+
+| Situation | Message |
+|-----------|---------|
+| ADAM offline | ADAM unreachable: check its power and network cable. Sensors and barriers are down. |
+| Relay guard on | A barrier relay may still be ON (16). New trucks are refused. Press K to force it OFF. |
+| Vehicle on the platform, idle | Vehicle on the platform (S3): new trucks are refused until it leaves. |
+| Same, over 2 minutes | S3 has read HIGH for 10m with no cycle. If the platform is empty, check or clean the sensor. |
+| LED, speaker or kiosk failed | RIGHT LED sign did not answer (4s ago): check its power, cable and IP. Press T to test. |
+| Controller not reachable | Lost contact with the controller: what is shown is the last data received. |
+
+The message never claims more than the controller reported: "did not answer"
+for a failed TCP connect, never "is broken".
 
 ### Performance numbers
 
@@ -286,6 +326,45 @@ host being alive. When they are not, only the site release works.
 - TUI: render tests with `ink-testing-library` against fixed status and stats
   snapshots, including `DISCONNECTED`, `HELD`, pending OFF, and a small
   terminal. Key-handling tests for each confirmation flow and the typed-word
-  gate.
+  gate. `test/tui/layout.test.tsx` checks that the dashboard and every dialog
+  stay shorter than the terminal at 100 × 30, 34 and 40 rows in four states
+  (running, idle, vehicle on the platform, everything broken), the messages,
+  Caps Lock, keys arriving as one chunk, a paste with a newline, and a
+  window that shrinks under an open dialog.
+- End to end (`npm run test:e2e`, needs `python3` and a build): the real
+  `dist/main.js tui` runs in a pseudo-terminal (`test/e2e/term-runner.py`),
+  its output goes through a terminal emulator (`@xterm/headless`), and it
+  talks to a real controller on a temporary socket with a fake ADAM, LED
+  sign and kiosk. It covers start-up, the operator prompt, actions, resize,
+  Ctrl-C and a dropped terminal, fast and pasted input, and that no dialog repaints the whole screen or
+  stacks the header.
 - Site: the TUI section of the commissioning checklist
   ([09 §7](09-testing-strategy.md), steps 16–19).
+
+## 10. Review of the TUI (December 2026)
+
+Reviewed from the keyboard, the terminal, the layout, the polling, the
+words and the tests. Each finding has a fix and a test.
+
+| # | Front | Finding | Fix | Test |
+|---|-------|---------|-----|------|
+| 1 | Keys | Caps Lock made `Y` and `L` do nothing | Single keys and Yes / No / side answers are lower-cased. Typed text is not, and the word `FORCE` stays exact | unit, e2e |
+| 2 | Keys | Several keys in one read (a paste, a fast hand) could run an action | A chunk of more than one character is ignored in single-key contexts, or cancels a dialog | unit, e2e |
+| 3 | Prompt | A paste with a newline was never submitted; control characters could reach the LED sign | The text up to the newline is submitted, control characters are dropped | unit, e2e |
+| 4 | Layout | A dialog or notice made the frame as tall as the terminal: the header stacked up | Constant-height layout (§2.1) | unit (30, 34, 40 rows), e2e |
+| 5 | Size | Resizing below the minimum left a dialog open that could still act | It is closed, only `q` works | unit, e2e |
+| 6 | Operator prompt | When several lines arrived at once at the "operator name" question, lines were lost | Reads lines with an async iterator, exit 130 on EOF | e2e |
+| 7 | Events | After a controller restart the numbering began again and the pane stayed empty | After any failed poll the whole list is read again | unit |
+| 8 | Poll | A hung controller froze a poll for 20 s | Reads time out at 3 s, actions keep 20 s | unit |
+| 9 | Header | `DISCONNECTED` did not say why | The reason is shown next to it | unit |
+| 10 | Filter | Case-sensitive | Case-insensitive, also matches the sentence shown | e2e |
+| 11 | Words | Raw state names, abort reasons and events were hard to act on | `guidance.ts` (§2.2) | unit |
+| 12 | Sensors | A high position sensor with no cycle looked like "idle" | The cycle pane says `VEHICLE ON THE PLATFORM`, with a message after 2 minutes suggesting the sensor | unit |
+
+Open, accepted:
+
+- The idle TUI redraws the changed lines about twice a second. The clock
+  changes every second, so some output is written every second. This is not
+  a problem over SSH on the site network.
+- Resizing is left to Ink. A window made smaller can leave a few old lines in
+  the scrollback; the next redraw is clean.

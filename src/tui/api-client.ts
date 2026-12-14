@@ -52,13 +52,17 @@ export interface AdminApi {
   }>;
 }
 
-const TIMEOUT_MS = 20_000;
+/** An action may wait for a barrier pulse or the speaker. */
+const ACTION_TIMEOUT_MS = 20_000;
+/** A poll that takes longer means the controller is not answering. */
+const READ_TIMEOUT_MS = 3000;
 
 /** The admin API over a Unix socket (13-operator-tui §4). */
 export class AdminClient implements AdminApi {
   constructor(
     private readonly operator: string,
     private readonly socketPath: string = ADMIN_SOCKET_PATH,
+    private readonly readTimeoutMs: number = READ_TIMEOUT_MS,
   ) {}
 
   private send(method: 'GET' | 'POST', path: string, body?: object): Promise<unknown> {
@@ -68,7 +72,7 @@ export class AdminClient implements AdminApi {
           socketPath: this.socketPath,
           method,
           path,
-          timeout: TIMEOUT_MS,
+          timeout: method === 'GET' ? this.readTimeoutMs : ACTION_TIMEOUT_MS,
           headers: { 'x-operator': this.operator, 'content-type': 'application/json' },
         },
         (res) => {

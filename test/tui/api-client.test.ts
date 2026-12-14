@@ -92,4 +92,22 @@ describe('AdminClient over a real Unix socket', () => {
       await new Promise((resolve) => server.close(resolve));
     }
   });
+
+  it('a read that never gets an answer gives up quickly; an action keeps waiting', async () => {
+    const path = socketPath();
+    const server = createServer(() => {
+      // never answers
+    });
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    try {
+      const started = Date.now();
+      await expect(new AdminClient('ravi', path, 100).status()).rejects.toBeInstanceOf(
+        Disconnected,
+      );
+      expect(Date.now() - started).toBeLessThan(2000);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });

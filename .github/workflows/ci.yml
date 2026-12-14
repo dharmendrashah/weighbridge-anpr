@@ -18,6 +18,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: TUI end to end (pseudo-terminal)
+        run: npx vitest run --config vitest.e2e.config.ts
       - name: Image smoke test
         run: |
           docker build -t wb-hardware-controller:ci .

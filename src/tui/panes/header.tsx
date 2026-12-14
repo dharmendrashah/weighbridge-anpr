@@ -4,20 +4,22 @@ import { uptime } from '../format.js';
 
 export function Header({
   status,
-  disconnected,
+  problem,
   clock,
 }: {
   status: AdminStatus | null;
-  disconnected: boolean;
+  /** Why the last poll failed, or null when it worked. */
+  problem: string | null;
   clock: string;
 }) {
+  const disconnected = problem !== null;
   if (status === null) {
     return (
       <Box borderStyle="single" paddingX={1}>
         <Text color={disconnected ? 'red' : 'yellow'} bold>
           {disconnected ? 'DISCONNECTED' : 'connecting'}
         </Text>
-        <Text> waiting for the controller…</Text>
+        <Text> {problem ?? 'waiting for the controller…'}</Text>
       </Box>
     );
   }

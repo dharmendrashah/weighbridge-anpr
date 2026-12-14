@@ -5,11 +5,14 @@ import { ACTION_KEYS, HELP, READ_KEYS } from './actions/keys.js';
 import { Confirm, Overlay, PickSide, TextPrompt, YesNo } from './actions/dialogs.js';
 import { ApiError, Disconnected, type AdminApi } from './api-client.js';
 import { mmss } from './format.js';
+import { abortText, attention } from './guidance.js';
+import { layoutFor } from './layout.js';
 import { CyclePane } from './panes/cycle.js';
 import { DevicesPane } from './panes/devices.js';
 import { EventsPane } from './panes/events.js';
 import { GuardsPane } from './panes/guards.js';
 import { Header } from './panes/header.js';
+import { MessagesPane } from './panes/messages.js';
 import { PerformancePane } from './panes/performance.js';
 import { SensorsPane } from './panes/sensors.js';
 import { useEvents, usePoll } from './use-poll.js';
@@ -90,6 +93,7 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
   }, []);
 
   const snapshot: AdminStatus | null = status.data;
+  const tooSmall = size.columns < MIN_COLUMNS || size.rows < MIN_ROWS;
   const close = (): void => {
     setDialog({ kind: 'none' });
   };
@@ -241,15 +245,22 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
     }
   };
 
+  // A dialog the operator cannot see must not wait for a key.
+  useEffect(() => {
+    if (tooSmall) setDialog({ kind: 'none' });
+  }, [tooSmall]);
+
   useInput(
     (input, key) => {
-      if (input === 'q') exit();
-      else if (input === '?') setDialog({ kind: 'help' });
-      else if (input === '/') setDialog({ kind: 'filter' });
-      else if (input === 'p') setPaused((p) => !p);
+      const letter = input.toLowerCase();
+      if (letter === 'q') exit();
+      else if (tooSmall) return;
+      else if (letter === '?') setDialog({ kind: 'help' });
+      else if (letter === '/') setDialog({ kind: 'filter' });
+      else if (letter === 'p') setPaused((p) => !p);
       else if (key.return) setDialog({ kind: 'cycles' });
       else {
-        const def = ACTION_KEYS.find((k) => k.key === input.toLowerCase());
+        const def = ACTION_KEYS.find((k) => k.key === letter);
         if (def === undefined) return;
         if (readonly) {
           setNotice({ ok: false, text: 'read-only mode' });
@@ -265,7 +276,7 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
     { isActive: dialog.kind === 'none' },
   );
 
-  if (size.columns < MIN_COLUMNS || size.rows < MIN_ROWS) {
+  if (tooSmall) {
     return (
       <Text color="yellow">
         terminal too small: {size.columns}x{size.rows}, need {MIN_COLUMNS}x{MIN_ROWS}
@@ -273,50 +284,72 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
     );
   }
 
-  const disconnected = status.error !== null;
-  const eventRows = Math.max(3, size.rows - 27);
+  const problem = status.error === null ? null : describe(status.error);
+  const layout = layoutFor(size.rows, snapshot === null ? [] : attention(snapshot, problem));
+  const overlay = dialog.kind === 'help' || dialog.kind === 'cycles';
+  // The terminal has a fixed height and Ink cannot erase rows that scrolled off it, so a dialog
+  // takes the place of the events and the key list, and help and the cycle list take the screen.
+  const bottom = dialog.kind === 'none' || dialog.kind === 'busy';
+  const line: { ok: boolean | null; text: string } | null =
+    dialog.kind === 'busy'
+      ? { ok: null, text: `${dialog.title} …` }
+      : dialog.kind === 'none' && notice !== null
+        ? notice
+        : null;
+
+  if (overlay) {
+    return (
+      <Box flexDirection="column" width={size.columns}>
+        {renderDialog()}
+      </Box>
+    );
+  }
 
   return (
     <Box flexDirection="column" width={size.columns}>
-      <Header status={snapshot} disconnected={disconnected} clock={clock} />
+      <Header status={snapshot} problem={problem} clock={clock} />
       <Box>
         <CyclePane status={snapshot} />
         <SensorsPane status={snapshot} />
         <DevicesPane status={snapshot} />
       </Box>
       <GuardsPane status={snapshot} />
-      <PerformancePane stats={stats.data} />
-      <EventsPane
-        events={live.events}
-        filter={filter}
-        paused={paused}
-        rows={eventRows}
-        width={size.columns}
-      />
-      {notice !== null && dialog.kind === 'none' && (
-        <Text {...(notice.ok ? { color: 'green' } : { color: 'red' })}>{notice.text}</Text>
+      <PerformancePane stats={stats.data} compact={layout.compactPerformance} />
+      <MessagesPane layout={layout} />
+      {bottom ? (
+        <>
+          <EventsPane
+            events={live.events}
+            filter={filter}
+            paused={paused}
+            rows={layout.eventRows}
+            width={size.columns}
+            line={line}
+          />
+          <Box flexWrap="wrap" columnGap={1} borderStyle="single" paddingX={1}>
+            {ACTION_KEYS.map((def) => {
+              const enabled = !readonly && snapshot !== null && def.allowed(snapshot);
+              return (
+                <Text
+                  key={def.key}
+                  dimColor={!enabled}
+                  {...(def.key === 'e' && enabled ? { color: 'red' } : {})}
+                >
+                  [{def.key.toUpperCase()}]{def.label}
+                </Text>
+              );
+            })}
+            {READ_KEYS.map((def) => (
+              <Text key={def.key}>
+                [{def.key.length === 1 ? def.key.toUpperCase() : def.key}]{def.label}
+              </Text>
+            ))}
+            {readonly && <Text color="yellow">READ-ONLY</Text>}
+          </Box>
+        </>
+      ) : (
+        renderDialog()
       )}
-      {renderDialog()}
-      <Box flexWrap="wrap" gap={1} borderStyle="single" paddingX={1}>
-        {ACTION_KEYS.map((def) => {
-          const enabled = !readonly && snapshot !== null && def.allowed(snapshot);
-          return (
-            <Text
-              key={def.key}
-              dimColor={!enabled}
-              {...(def.key === 'e' && enabled ? { color: 'red' } : {})}
-            >
-              [{def.key.toUpperCase()}]{def.label}
-            </Text>
-          );
-        })}
-        {READ_KEYS.map((def) => (
-          <Text key={def.key}>
-            [{def.key.length === 1 ? def.key.toUpperCase() : def.key}]{def.label}
-          </Text>
-        ))}
-        {readonly && <Text color="yellow">READ-ONLY</Text>}
-      </Box>
     </Box>
   );
 
@@ -325,7 +358,7 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
       case 'none':
         return null;
       case 'busy':
-        return <Text color="yellow">{dialog.title} …</Text>;
+        return null;
       case 'confirm':
         return (
           <Confirm
@@ -403,19 +436,24 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
         return <Overlay title="HELP" lines={HELP} onClose={close} />;
       case 'cycles':
         return (
-          <Overlay title="LAST CYCLES" lines={cycleLines(stats.data?.last ?? [])} onClose={close} />
+          <Overlay
+            title="LAST CYCLES"
+            lines={cycleLines(stats.data?.last ?? [], Math.floor((size.rows - 4) / 2))}
+            onClose={close}
+          />
         );
     }
   }
 }
 
-function cycleLines(records: readonly AdminCycleRecord[]): string[] {
+/** A long line wraps, so at most `fit` records are listed to stay on the screen. */
+function cycleLines(records: readonly AdminCycleRecord[], fit: number): string[] {
   if (records.length === 0) return ['no cycles since the controller started'];
-  return records.slice(-10).map((r) => {
+  return records.slice(-Math.min(10, fit)).map((r) => {
     const phases = Object.entries(r.phases)
       .map(([name, ms]) => `${name} ${mmss(ms)}`)
       .join(' ');
-    const outcome = r.outcome === 'completed' ? '✓' : `✗ ${r.reason ?? ''}`;
+    const outcome = r.outcome === 'completed' ? '✓' : `✗ ${abortText(r.reason ?? '')}`;
     return `${r.number} ${r.side} ${mmss(r.totalMs)} ${outcome}${r.forced ? ' forced' : ''}  ${phases}`;
   });
 }

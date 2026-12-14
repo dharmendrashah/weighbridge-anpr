@@ -4,7 +4,14 @@ import { mmss } from '../format.js';
 
 const PHASES = ['position', 'weighment', 'clear'] as const;
 
-export function PerformancePane({ stats }: { stats: AdminStats | null }) {
+export function PerformancePane({
+  stats,
+  compact,
+}: {
+  stats: AdminStats | null;
+  /** Drops the list of the last cycles on a short terminal. */
+  compact: boolean;
+}) {
   if (stats === null) {
     return (
       <Box borderStyle="single" paddingX={1}>
@@ -22,7 +29,7 @@ export function PerformancePane({ stats }: { stats: AdminStats | null }) {
     return t ? mmss(t.avgMs) : '-';
   };
   const http = Object.entries(stats.http)
-    .map(([key, count]) => `${key.split(' ').pop() ?? key}:${count}`)
+    .map(([key, count]) => `${key.split(' ').pop() ?? key}×${count}`)
     .join(' ');
   return (
     <Box flexDirection="column" borderStyle="single" paddingX={1}>
@@ -31,19 +38,21 @@ export function PerformancePane({ stats }: { stats: AdminStats | null }) {
         cycles {cycles.total} ✓ {cycles.completed} ✗ {cycles.aborted}
         {reasons === '' ? '' : ` (${reasons})`}
         {cycles.forced > 0 ? ` forced ${cycles.forced}` : ''}
-        {http === '' ? '' : `  ${http}`}
+        {http === '' ? '' : `  replies ${http}`}
       </Text>
       <Text>
         avg total {avg('total')} │ {PHASES.map((p) => `${p} ${avg(p)}`).join(' │ ')} │ p95 total{' '}
         {timings.total ? mmss(timings.total.p95Ms) : '-'}
       </Text>
-      <Text>
-        last 10:{' '}
-        {stats.last
-          .slice(-10)
-          .map((r) => `${mmss(r.totalMs)}${r.outcome === 'completed' ? '✓' : '✗'}`)
-          .join(' ') || '-'}
-      </Text>
+      {!compact && (
+        <Text>
+          last 10:{' '}
+          {stats.last
+            .slice(-10)
+            .map((r) => `${mmss(r.totalMs)}${r.outcome === 'completed' ? '✓' : '✗'}`)
+            .join(' ') || '-'}
+        </Text>
+      )}
     </Box>
   );
 }

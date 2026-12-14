@@ -12,14 +12,18 @@ function option(args: string[], name: string): string | undefined {
   return index === -1 ? undefined : args[index + 1];
 }
 
-async function askOperator(): Promise<string> {
+/** Reads lines until one is a valid name. `undefined` when the input ends (Ctrl+D). */
+async function askOperator(): Promise<string | undefined> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
-    for (;;) {
-      const name = (await rl.question('Operator name: ')).trim();
+    process.stdout.write('Operator name: ');
+    // An iterator, not rl.question(): lines that arrive together (a paste) must not be dropped
+    for await (const line of rl) {
+      const name = line.trim();
       if (OPERATOR_PATTERN.test(name)) return name;
-      process.stdout.write('1-32 characters: letters, digits, space . _ -\n');
+      process.stdout.write('1-32 characters: letters, digits, space . _ -\nOperator name: ');
     }
+    return undefined;
   } finally {
     rl.close();
     // rl.close() pauses stdin, and Ink then never sees a key
@@ -52,6 +56,7 @@ if (!process.stdin.isTTY) {
 }
 
 const operator = option(args, '--operator') ?? (await askOperator());
+if (operator === undefined) process.exit(130);
 if (!OPERATOR_PATTERN.test(operator)) {
   process.stderr.write(`bad operator name\n${USAGE}\n`);
   process.exit(2);

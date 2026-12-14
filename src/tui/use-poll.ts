@@ -64,6 +64,9 @@ export function useEvents(
   const [events, setEvents] = useState<AdminEvents['events']>([]);
   const [error, setError] = useState<Error | null>(null);
   const after = useRef(0);
+  // The controller may have restarted while it was out of reach, and its numbers start again
+  // from 1. After any failure the whole list is read again rather than continued.
+  const resync = useRef(false);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
@@ -81,6 +84,12 @@ export function useEvents(
         .then((batch) => {
           if (!alive) return;
           setError(null);
+          if (resync.current) {
+            resync.current = false;
+            after.current = batch.lastSeq;
+            setEvents(batch.events.slice(-KEEP));
+            return;
+          }
           if (batch.lastSeq < after.current) {
             after.current = 0;
             setEvents([]);
@@ -90,7 +99,10 @@ export function useEvents(
           if (batch.events.length > 0) setEvents((old) => [...old, ...batch.events].slice(-KEEP));
         })
         .catch((e: unknown) => {
-          if (alive) setError(e instanceof Error ? e : new Error(String(e)));
+          if (!alive) return;
+          resync.current = true;
+          after.current = 0;
+          setError(e instanceof Error ? e : new Error(String(e)));
         })
         .finally(() => {
           if (alive) timer = setTimeout(tick, intervalMs);
