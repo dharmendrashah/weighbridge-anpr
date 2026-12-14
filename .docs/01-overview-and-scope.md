@@ -13,7 +13,7 @@ without human involvement in the normal case.
 | **Kiosk** (weighbridge terminal and ticket printer) | Receives the number, weighs, prints, reports back | Controller `POST`s to the kiosk URL (outbound); kiosk `POST`s `/vehicle-pass` (inbound) |
 | **ADAM I/O module** | Two relay outputs (barriers) and the position-sensor inputs | Modbus TCP (outbound) |
 | **LED signs** (left, right) | Show the vehicle number | Telnet text (outbound) |
-| **Speakers** (left, right) | Play "aage badho" | USB sound cards on the Linux host, ALSA (outbound) |
+| **Speakers** (left, right) | Play "aage badho" | Default audio output of the Linux host, `aplay` (outbound) |
 | **Operator** (person on site) | Watches the controller, acts in an emergency | The TUI on the controller host, over a local Unix socket ([13](13-operator-tui.md)) |
 
 ### Who talks to whom (fixed rule)
@@ -74,7 +74,7 @@ ANPR ──► Controller ──► Kiosk
 |----|----------|
 | D1 | The controller **does not queue**. ANPR keeps sending a vehicle. The controller accepts it only when ready and answers `409` otherwise. |
 | D2 | The controller **does not expose a ready state**. No `GET /ready`. `409` is the only signal. Keep it as dumb as possible. |
-| D3 | Speakers are **USB sound cards on a Linux host**. The container gets `/dev/snd`. |
+| D3 | Speakers use the **default audio output of the Linux host**. The container gets `/dev/snd`. No device names are configured. |
 | D4 | **No persistence.** All state is in memory. A restart forgets everything. The platform sensors are the safety net (see [07](07-failure-modes.md)). |
 | D5 | **The kiosk does not change.** It calls `POST /vehicle-pass` with the vehicle number. The controller finds the active cycle by that number. |
 | D6 | Queue ordering across sides is **not relevant** to this service. |

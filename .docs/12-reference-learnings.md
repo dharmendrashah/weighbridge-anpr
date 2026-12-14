@@ -13,7 +13,7 @@ and simplifies it.
 | Relay pulse for the barrier | `hardware/boom_barrier.py` | `BarrierController.open(side)` |
 | Controller never closes barriers | Python change of 2026-08-22 | Same, and stated in [07](07-failure-modes.md) |
 | LED text over telnet, `!row1@row2` (the Huidu HTTP driver does not work on these signs) | `hardware/led_display.py` (`simple_text`) | [02 §4](02-hardware.md) |
-| Per-side serialised audio playback | `hardware/pa_system.py` | One queue per device |
+| Per-side serialised audio playback | `hardware/pa_system.py` | One queue, because there is one default output |
 | One vehicle in flight, gated by platform occupancy | `vehicle_state.py` | One lock, plus sensor check at admission |
 | Cooldown and duplicate-plate window | `hardware_flow.py` | Admission checks 5 and 6 |
 | Kiosk callback `POST /vehicle-pass`, matched by echoed number | `app.py`, `.plan/kiosk-default-vehicle-number.md` | [05 §3](05-api-contracts.md) |
@@ -33,7 +33,7 @@ and simplifies it.
 | Queue of detections inside ANPR/controller | No queue. ANPR retries against `409` | D1, D2 |
 | Backend trip check, default `0000` number | ANPR's job | Out of scope |
 | Per-side direction table for sensors and barriers | `opposite(side)` | One pure function |
-| pygame / GStreamer audio | `aplay` of a WAV | Fewer dependencies in the image |
+| pygame / GStreamer audio | `aplay` of a WAV on the default ALSA output | Fewer dependencies in the image, no device names |
 | Raw TCP LED packet protocol | Dropped | Never worked on these signs |
 | Relay ON then OFF, OFF skipped if ON errored | OFF is always attempted after any ON, and both coils are forced OFF at boot (`pendingOff`) | A lost Modbus reply can hide an executed write ([03 §5](03-cycle-flow.md)) |
 | Legacy `{msg: "success"}` callback body | Dropped. Only the `message` shape | YAGNI. Shape confirmed at commissioning (Q5) |

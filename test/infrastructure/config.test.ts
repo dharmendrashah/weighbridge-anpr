@@ -85,9 +85,9 @@ describe('config', () => {
     fails((c) => (c.kiosk!.url = 'kiosk'), 'kiosk.url');
   });
 
-  it('LED and audio blocks are required only when enabled', () => {
+  it('the LED block is required only when enabled, audio takes no device', () => {
     fails((c) => delete c.led!.left, 'led.left');
-    fails((c) => delete c.audio!.right, 'audio.right');
+    fails((c) => ((c.audio as Record<string, unknown>).left = { device: 'x' }), 'audio');
     const c = load((x) => {
       x.led = { enabled: false };
       x.audio = { enabled: false, clips: { moveForward: 'missing.wav' } };

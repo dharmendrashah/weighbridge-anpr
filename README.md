@@ -19,7 +19,8 @@ up to date: an hourly check installs each new GitHub release when no vehicle cyc
 and removes old images (keeps the running and the previous one). Run the same command again to update by hand. Day to day:
 
 ```sh
-wb-controller status | logs -f | tui | bench sensors
+wb-controller status | logs -f | tui
+wb-controller bench sensors | audio left | led left TEST   # commissioning; `bench` alone is not a command
 wb-controller update [version]     # refuses mid-cycle, rolls back by itself if not healthy
 wb-controller rollback
 wb-controller uninstall [--purge]

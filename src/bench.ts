@@ -138,11 +138,8 @@ async function main(): Promise<void> {
     }
     case 'audio': {
       const side = parseSide(first);
-      const devices =
-        config.audio.left && config.audio.right ? config.audio : fail('audio is not configured');
       const audio = new AplayAudio(
         {
-          devices: { LEFT: devices.left?.device ?? '', RIGHT: devices.right?.device ?? '' },
           clips: { MOVE_FORWARD: config.audio.clips.moveForward },
           playTimeoutMs: config.audio.playTimeoutMs,
         },

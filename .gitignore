@@ -3,3 +3,4 @@ dist
 config/config.json
 *.log
 .dev
+*.config.json

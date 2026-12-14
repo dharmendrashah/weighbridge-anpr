@@ -92,17 +92,15 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
           logger,
         )
       : new DisabledLed();
-  const audio: AudioPlayer =
-    config.audio.enabled && config.audio.left && config.audio.right
-      ? new AplayAudio(
-          {
-            devices: { LEFT: config.audio.left.device, RIGHT: config.audio.right.device },
-            clips: { MOVE_FORWARD: config.audio.clips.moveForward },
-            playTimeoutMs: config.audio.playTimeoutMs,
-          },
-          logger,
-        )
-      : new DisabledAudio();
+  const audio: AudioPlayer = config.audio.enabled
+    ? new AplayAudio(
+        {
+          clips: { MOVE_FORWARD: config.audio.clips.moveForward },
+          playTimeoutMs: config.audio.playTimeoutMs,
+        },
+        logger,
+      )
+    : new DisabledAudio();
   const kiosk = new HttpKioskClient(config.kiosk.url, config.kiosk.timeoutMs, logger);
 
   const ports = {

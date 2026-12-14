@@ -11,7 +11,6 @@ const ledUnit = z.strictObject({
   host: z.string().min(1),
   port: z.number().int().min(1).max(65535).default(80),
 });
-const audioUnit = z.strictObject({ device: z.string().min(1) });
 
 const httpSchema = z.strictObject({
   host: z.string().min(1).default('0.0.0.0'),
@@ -51,8 +50,6 @@ const ledSchema = z.strictObject({
 const audioSchema = z.strictObject({
   enabled: z.boolean().default(true),
   playTimeoutMs: posInt.default(10_000),
-  left: audioUnit.optional(),
-  right: audioUnit.optional(),
   clips: z
     .strictObject({ moveForward: z.string().min(1).default('assets/audio/move-forward.wav') })
     .prefault({}),
@@ -125,13 +122,6 @@ export const configSchema = z
         if (c.led[side] === undefined) issue(['led', side], 'required when led.enabled is true');
       }
     }
-    if (c.audio.enabled) {
-      for (const side of ['left', 'right'] as const) {
-        if (c.audio[side] === undefined)
-          issue(['audio', side], 'required when audio.enabled is true');
-      }
-    }
-
     c.cycle.placeholderNumbers.forEach((value, i) => {
       if (normaliseVehicleKey(value) === null) {
         issue(['cycle', 'placeholderNumbers', i], 'normalises to an empty value');

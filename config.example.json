@@ -22,8 +22,6 @@
   "audio": {
     "enabled": true,
     "playTimeoutMs": 10000,
-    "left": { "device": "plughw:CARD=Device,DEV=0" },
-    "right": { "device": "plughw:CARD=Device_1,DEV=0" },
     "clips": { "moveForward": "assets/audio/move-forward.wav" }
   },
   "kiosk": {

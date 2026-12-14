@@ -78,7 +78,7 @@
         <mxCell id="led" value="LED signs L and R&lt;br&gt;Telnet :80" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
           <mxGeometry x="780" y="170" width="240" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="spk" value="Speakers L and R&lt;br&gt;USB sound cards, aplay" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+        <mxCell id="spk" value="Speakers L and R&lt;br&gt;default audio output, aplay" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
           <mxGeometry x="780" y="260" width="240" height="60" as="geometry" />
         </mxCell>
         <mxCell id="c3" value="POST /api/v1/vehicles&lt;br&gt;{vehicleNumber, side}&lt;br&gt;202 or 409" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;" edge="1" parent="1" source="anpr" target="ctl">

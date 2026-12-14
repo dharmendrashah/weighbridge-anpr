@@ -179,7 +179,6 @@ describe('AplayAudio', () => {
   const make = (command: string, playTimeoutMs = 2000, logger = new RecordingLogger()) =>
     new AplayAudio(
       {
-        devices: { LEFT: 'dev-left', RIGHT: 'dev-right' },
         clips: { MOVE_FORWARD: 'clip.wav' },
         playTimeoutMs,
         command,
@@ -187,11 +186,13 @@ describe('AplayAudio', () => {
       logger,
     );
 
-  it('runs aplay -q -D <device> <clip> for the right side', async () => {
+  it('runs aplay -q <clip> with no -D, so ALSA picks the default output, for either side', async () => {
     const log = join(dir, 'args.txt');
     const audio = make(script('record', `echo "$@" > ${log}`));
     expect(await audio.play('RIGHT', 'MOVE_FORWARD')).toBe('ok');
-    expect(readFileSync(log, 'utf8').trim()).toBe('-q -D dev-right clip.wav');
+    expect(readFileSync(log, 'utf8').trim()).toBe('-q clip.wav');
+    expect(await audio.play('LEFT', 'MOVE_FORWARD')).toBe('ok');
+    expect(readFileSync(log, 'utf8').trim()).toBe('-q clip.wav');
   });
 
   it('a failing player and a missing binary are failures, never throws', async () => {
@@ -202,7 +203,7 @@ describe('AplayAudio', () => {
         'MOVE_FORWARD',
       ),
     ).toBe('failed');
-    expect(logger.find('aplay_failed')?.fields).toMatchObject({ code: 1, stderr: 'busy' });
+    expect(logger.find('audio_failed')?.fields).toMatchObject({ code: 1, stderr: 'busy' });
     expect(await make('/nonexistent/aplay').play('LEFT', 'MOVE_FORWARD')).toBe('failed');
   });
 
@@ -214,13 +215,13 @@ describe('AplayAudio', () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
-  it('serialises per device with at most one waiting', async () => {
+  it('serialises plays across both sides with at most one waiting', async () => {
     const log = join(dir, 'order.txt');
     writeFileSync(log, '');
     const audio = make(script('slow', `echo start >> ${log}; sleep 0.15; echo end >> ${log}`));
     const results = await Promise.all([
       audio.play('LEFT', 'MOVE_FORWARD'),
-      audio.play('LEFT', 'MOVE_FORWARD'),
+      audio.play('RIGHT', 'MOVE_FORWARD'),
       audio.play('LEFT', 'MOVE_FORWARD'),
     ]);
     expect(results).toEqual(['ok', 'ok', 'ok']);

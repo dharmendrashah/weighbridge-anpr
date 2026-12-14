@@ -89,7 +89,7 @@ sensors. Typical causes: a second truck followed through, or a stuck sensor.
 | LED unreachable | Number not shown | Warn, continue. Driver may not know to proceed. |
 | LED login token not found | Write skipped | Warn, continue. |
 | LED dead | `show`/`clear` time out | Never delays the lock: `clear` is detached ([03 §6](03-cycle-flow.md)). |
-| Speaker device missing / `aplay` fails | No prompt | Warn, continue. |
+| No default audio output / `aplay` fails | No prompt | Warn, continue. |
 | Kiosk slow | Push retries | Up to `kiosk.retryAttempts`, then `kiosk_unreachable`. |
 
 ## 4. Process-level events

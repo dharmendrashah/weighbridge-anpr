@@ -4,27 +4,22 @@ import type { Logger } from '../../application/ports/logger.js';
 import type { Side } from '../../domain/side.js';
 
 const KILL_GRACE_MS = 1000;
+const STDERR_CAP = 500;
 
 export interface AplayOptions {
-  readonly devices: Readonly<Record<Side, string>>;
   readonly clips: Readonly<Record<AudioClip, string>>;
   readonly playTimeoutMs: number;
   readonly command?: string;
 }
 
 /**
- * `aplay -q -D <device> <clip>`. ALSA without dmix is exclusive, so playback is
- * serialised per device and at most one request waits behind the current clip.
+ * `aplay -q <clip>` on ALSA's default output (no `-D`). There is one output, so
+ * `side` is ignored and plays are serialised, with at most one waiting. aplay
+ * plays the samples unscaled; the card's hardware volume is set on the host.
  */
 export class AplayAudio implements AudioPlayer {
-  private readonly running: Record<Side, Promise<'ok' | 'failed'> | null> = {
-    LEFT: null,
-    RIGHT: null,
-  };
-  private readonly queued: Record<Side, Promise<'ok' | 'failed'> | null> = {
-    LEFT: null,
-    RIGHT: null,
-  };
+  private running: Promise<'ok' | 'failed'> | null = null;
+  private queued: Promise<'ok' | 'failed'> | null = null;
 
   constructor(
     private readonly o: AplayOptions,
@@ -32,28 +27,27 @@ export class AplayAudio implements AudioPlayer {
   ) {}
 
   play(side: Side, clip: AudioClip): Promise<'ok' | 'failed'> {
-    const current = this.running[side];
+    const current = this.running;
     if (current === null) return this.start(side, clip);
-    const waiting = this.queued[side];
-    if (waiting !== null) return waiting;
+    if (this.queued !== null) return this.queued;
     const next = current.then(() => {
-      this.queued[side] = null;
+      this.queued = null;
       return this.start(side, clip);
     });
-    this.queued[side] = next;
+    this.queued = next;
     return next;
   }
 
   private start(side: Side, clip: AudioClip): Promise<'ok' | 'failed'> {
     const run = this.spawnOnce(side, clip).finally(() => {
-      if (this.running[side] === run) this.running[side] = null;
+      if (this.running === run) this.running = null;
     });
-    this.running[side] = run;
+    this.running = run;
     return run;
   }
 
   private spawnOnce(side: Side, clip: AudioClip): Promise<'ok' | 'failed'> {
-    const { command = 'aplay', devices, clips, playTimeoutMs } = this.o;
+    const { command = 'aplay', clips, playTimeoutMs } = this.o;
     return new Promise((resolve) => {
       let settled = false;
       const finish = (result: 'ok' | 'failed', fields: Record<string, unknown> = {}): void => {
@@ -61,15 +55,13 @@ export class AplayAudio implements AudioPlayer {
         settled = true;
         clearTimeout(term);
         clearTimeout(kill);
-        if (result === 'failed') this.logger.warn('aplay_failed', { side, ...fields });
+        if (result === 'failed') this.logger.warn('audio_failed', { side, ...fields });
         resolve(result);
       };
-      const child = spawn(command, ['-q', '-D', devices[side], clips[clip]], {
-        stdio: ['ignore', 'ignore', 'pipe'],
-      });
+      const child = spawn(command, ['-q', clips[clip]], { stdio: ['ignore', 'ignore', 'pipe'] });
       let stderr = '';
       child.stderr.on('data', (chunk: Buffer) => {
-        if (stderr.length < 500) stderr += chunk.toString();
+        if (stderr.length < STDERR_CAP) stderr += chunk.toString();
       });
       let kill: NodeJS.Timeout | undefined;
       const term = setTimeout(() => {

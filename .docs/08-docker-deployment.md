@@ -1,7 +1,7 @@
 # 08 — Docker and Deployment
 
-One image, one container, one weighbridge. Target host: Linux with the USB
-sound cards attached (D3).
+One image, one container, one weighbridge. Target host: Linux with a sound card
+attached (D3).
 
 ## 1. Image
 
@@ -15,7 +15,8 @@ Multi-stage build.
 Notes:
 
 - Debian slim, not Alpine: `aplay` and ALSA behave predictably on glibc. Image
-  size is not a concern for one site.
+  size is not a concern for one site. The image is multi-arch, so it runs on an
+  arm64 NVIDIA (Jetson) host as well as x86.
 - The only OS package is `alsa-utils`. Audio is committed as WAV, so no
   decoder is needed.
 - `WORKDIR /app`. Relative paths such as `assets/audio/move-forward.wav` resolve
@@ -40,10 +41,10 @@ services:
   wb-controller:
     image: wb-hardware-controller:<version>
     restart: unless-stopped
-    init: true                # reaps aplay zombies, forwards signals
+    init: true                # reaps player zombies, forwards signals
     volumes:
       - ./config:/app/config:ro      # a DIRECTORY holding config.json (see below)
-      - /dev/snd:/dev/snd            # USB sound cards (live view of the host dir)
+      - /dev/snd:/dev/snd            # sound cards (live view of the host dir)
     device_cgroup_rules:
       - "c 116:* rwm"                # ALSA char devices, major 116 (verify with ls -l /dev/snd)
     ports:
@@ -88,21 +89,23 @@ network, and then drop the `ports` section.
 
 ## 3. Audio on the host
 
-1. Plug in both USB sound cards.
-2. `aplay -l` on the host lists them. Pick names such as
-   `plughw:CARD=Device,DEV=0` and `plughw:CARD=Device_1,DEV=0`.
-3. **Pin the two cards** so left and right cannot swap on reboot. With two
-   identical cards the names `Device` and `Device_1` come from enumeration
-   order. Use a udev rule keyed on the USB port path (preferred) or
-   `options snd_usb_audio index=1,2` plus distinct card ids on the host. After
-   every host reboot at commissioning, run `bench audio left` and
-   `bench audio right` and confirm the right speaker plays.
-4. Put the names in `audio.left.device` and `audio.right.device` in `config.json`.
-5. Find the `audio` group id with `getent group audio` and write it into `group_add` in the compose file. It is a number in the compose file, not a variable.
-6. The host must not play sound through the same cards from another process.
-   ALSA without dmix is exclusive.
-7. Cards plugged in after boot are visible without a container restart (see §2).
+The controller plays on the host's **default** audio output. Nothing is
+configured and no device names are needed.
+
+1. Plug in the sound card (or use the on-board one). `aplay -l` on the host
+   lists the cards. Card 0 is the default unless the host says otherwise.
+2. To make another card the default, set it in `/etc/asound.conf` on the host.
+   The container reads the host's `/dev/snd` only, so the container's own
+   `/etc/asound.conf` decides. Keep one card on the host if you can.
+3. Find the `audio` group id with `getent group audio` and write it into `group_add` in the compose file. It is a number in the compose file, not a variable.
+4. The host must not hold the card from another process.
+5. Cards plugged in after boot are visible without a container restart (see §2).
    If a play fails after a replug, restart the container once.
+6. If the host runs PulseAudio or PipeWire (common on a Jetson desktop image),
+   it can hold the card, and `aplay` in the container then fails with `Device or
+   resource busy`. Use a headless host, or stop the sound server.
+7. Commissioning: `wb-controller bench audio left` must be audible. A play with no usable
+   output logs `audio_failed` with the ALSA message.
 
 Docker Desktop on macOS or Windows cannot pass `/dev/snd`. Development there
 runs with `audio.enabled` set to `false`.
@@ -148,6 +151,13 @@ inside the container and is never published. The TUI needs a terminal of at
 least 100 × 30. Several can run at once. `--readonly` hides every action.
 
 ### Bench and the live service
+
+`bench` is not a program on the host. On a site it is a `wb-controller` subcommand:
+`wb-controller bench sensors`, `wb-controller bench led left TEST`,
+`wb-controller bench audio left`, `wb-controller bench barrier left`,
+`wb-controller bench kiosk 12345`. In a source checkout it is
+`docker compose exec wb-controller node dist/bench.js <command>`. Elsewhere in
+these docs `bench <command>` is shorthand for either form.
 
 Both open a Modbus TCP connection to the same ADAM, and ADAM modules limit
 concurrent connections. Rules:

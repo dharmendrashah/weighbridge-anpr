@@ -48,8 +48,6 @@ One JSON file, `config.json`, in the same spirit as the ANPR project's
   },
   "audio": {
     "enabled": true, "playTimeoutMs": 10000,
-    "left":  { "device": "plughw:CARD=Device,DEV=0" },
-    "right": { "device": "plughw:CARD=Device_1,DEV=0" },
     "clips": { "moveForward": "assets/audio/move-forward.wav" }
   },
   "kiosk": { "url": "http://172.19.22.24:1234/", "timeoutMs": 5000,
@@ -112,8 +110,7 @@ site sets its own.
 | Key | Default | Notes |
 |-----|---------|-------|
 | `audio.enabled` | `true` | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
-| `audio.left.device`, `audio.right.device` | **required if enabled** | ALSA names, for example `plughw:CARD=Device,DEV=0`. |
-| `audio.playTimeoutMs` | `10000` | A stuck `aplay` gets SIGTERM after this, SIGKILL 1 s later. |
+| `audio.playTimeoutMs` | `10000` | A stuck `aplay` gets SIGTERM after this, SIGKILL 1 s later. Keep it above the clip length. |
 | `audio.clips.moveForward` | `assets/audio/move-forward.wav` | Path relative to `/app` inside the image. |
 
 ### Kiosk
@@ -161,8 +158,8 @@ Timer start and end points are defined in [03 §3](03-cycle-flow.md).
   `cycle.clearStableMs < cycle.clearTimeoutS × 1000`.
 - `http.vehiclePassAllowFrom` entries are valid IPv4 or IPv6 addresses.
 - `kiosk.url` is an absolute `http` or `https` URL.
-- If `audio.enabled` is true, both device names are set and `audio.clips.moveForward`
-  exists on disk. If `led.enabled` is true, both LED hosts and passwords are set.
+- If `audio.enabled` is true, `audio.clips.moveForward`
+  exists on disk. `audio` has no device keys (unknown keys are rejected). If `led.enabled` is true, both LED hosts and passwords are set.
 
 The TUI adds **no** config keys. Its socket path (`/run/wb/admin.sock`) is a
 constant in code ([13](13-operator-tui.md)).

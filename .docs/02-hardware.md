@@ -179,24 +179,27 @@ packet, are not used and not carried over.
   to the same sign never overlap.
 - Transport: `node:net`. No dependency, no `fetch`.
 
-## 5. Speakers (ALSA on the Linux host)
+## 5. Speakers (the host's default audio output)
 
-- Each side has its own USB sound card (D3).
+- The controller plays on the **default audio output** of the host. No device
+  names are configured and nothing is discovered. Left and right play on the
+  same output.
 - One prompt in v1: **"aage badho"** (`aage-badho.mp3` exists in the reference
   at `hardware/OMAN/Audio_Files/`).
-- Playback: spawn `aplay -q -D <device> <clip.wav>`. The clip is converted
-  from MP3 to WAV once and committed under `assets/audio/`. That keeps the
-  image free of audio decoders.
-- ALSA without dmix is exclusive. Playback is serialised per device (a play
-  request for a busy device waits for the current clip, at most one queued).
+- Playback: spawn `aplay -q <clip.wav>` with **no `-D`**, so ALSA uses its
+  `default` device. The clip is a WAV committed under `assets/audio/`. That
+  keeps the image free of audio decoders and needs only `alsa-utils`.
+- `aplay` exits non-zero when the device or the clip cannot be opened. That is
+  `failed`, logged as `audio_failed` with the ALSA message.
+- Volume: `aplay` plays the samples unscaled. The card's own hardware volume is
+  a host setting (`alsamixer`, then `alsactl store`). It is not in `config.json`.
+- There is one output, so playback is serialised across both sides (a play
+  request while a clip plays waits for it, at most one queued).
 - A stuck `aplay` gets `SIGTERM` after `audio.playTimeoutMs`, then `SIGKILL` 1 s
-  later. The container runs with `init: true` so zombies are reaped.
-- Device names come from `audio.left.device` / `audio.right.device`
-  (for example `plughw:CARD=Device,DEV=0`). Discovery uses `aplay -l` on the
-  host, documented in [08](08-docker-deployment.md).
-- Two identical USB cards enumerate in arbitrary order, so `Device` and
-  `Device_1` can **swap on reboot**. Pinning them with udev or `snd_usb_audio`
-  index options on the host is **mandatory** ([08 §3](08-docker-deployment.md)).
+  later. The clip must be shorter than `audio.playTimeoutMs`. The container runs
+  with `init: true` so zombies are reaped.
+- Which card is the default is a host matter (`/dev/snd` card 0, or an
+  `asound.conf`). It is not in `config.json`.
 
 ## 6. Kiosk (HTTP)
 
