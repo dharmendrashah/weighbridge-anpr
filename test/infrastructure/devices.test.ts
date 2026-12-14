@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AplayAudio } from '../../src/infrastructure/audio/aplay-audio.js';
-import { HuiduLed } from '../../src/infrastructure/huidu/huidu-led.js';
+import { TelnetLed } from '../../src/infrastructure/led/telnet-led.js';
 import { HttpKioskClient } from '../../src/infrastructure/kiosk/http-kiosk-client.js';
 import { RecordingLogger } from '../fakes/fakes.js';
+import { FakeTelnetSign } from '../fakes/telnet-sign.js';
 
 interface Seen {
   method: string | undefined;
@@ -54,101 +55,76 @@ async function serve(
   return { port: typeof address === 'object' && address !== null ? address.port : 0, seen };
 }
 
-describe('HuiduLed', () => {
-  const unit = (port: number) => ({ host: '127.0.0.1', port, username: 'admin', password: 'pw' });
-  const sign = (req: Seen, res: ServerResponse): void => {
-    if (req.url === '/') res.end('<a href="/?p=s&token=\n  abc123XY">x</a>');
-    else res.end('ok');
+describe('TelnetLed', () => {
+  const units = (port: number) => {
+    const unit = { host: '127.0.0.1', port };
+    return { LEFT: unit, RIGHT: unit };
+  };
+  const signs: FakeTelnetSign[] = [];
+  const sign = async (): Promise<FakeTelnetSign> => {
+    const s = await FakeTelnetSign.start();
+    signs.push(s);
+    return s;
+  };
+  afterEach(async () => {
+    await Promise.all(signs.splice(0).map((s) => s.stop()));
+  });
+  const closed = async (s: FakeTelnetSign, count: number): Promise<void> => {
+    for (let i = 0; i < 50 && s.messages.length < count; i += 1) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
   };
 
-  it('logs in, then writes row 1 and an empty row 2 in the documented order', async () => {
-    const { port, seen } = await serve(sign);
-    const led = new HuiduLed({ LEFT: unit(port), RIGHT: unit(port) }, 1000, new RecordingLogger());
+  it('writes !row1@ (row 2 empty) after the sign has negotiated', async () => {
+    const s = await sign();
+    const led = new TelnetLed(units(s.port), 3000, new RecordingLogger());
     expect(await led.show('LEFT', 'MH12 AB')).toBe('ok');
-    expect(seen).toHaveLength(2);
-    expect(seen[0]?.body).toBe('SBM=0&user1=admin&pass1=pw');
-    expect(seen[1]?.url).toBe('/?p=s&token=abc123XY');
-    expect(seen[1]?.body).toBe('SBM=2&DT1=MH12+AB&DT2=1&DT3=2&DT4=1&SBM=2&DT5=&DT6=1&DT7=2&DT8=1');
-    expect(seen[1]?.headers.origin).toBe(`http://127.0.0.1:${port}`);
-    expect(seen[1]?.headers.referer).toBe(`http://127.0.0.1:${port}/?p=s&token=abc123XY`);
-    expect(seen[1]?.headers.connection).toBe('close');
+    await closed(s, 1);
+    expect(s.messages).toEqual(['!MH12 AB@']);
+    // the sign's DO TTYPE was refused with WONT before the text
+    expect([...(s.raw[0] ?? Buffer.alloc(0)).subarray(0, 3)]).toEqual([255, 252, 24]);
   });
 
-  it('clear sends both rows empty and every write logs in again', async () => {
-    const { port, seen } = await serve(sign);
-    const led = new HuiduLed({ LEFT: unit(port), RIGHT: unit(port) }, 1000, new RecordingLogger());
-    await led.clear('RIGHT');
-    await led.clear('RIGHT');
-    expect(seen.filter((s) => s.url === '/')).toHaveLength(2);
-    expect(seen[1]?.body).toContain('DT1=&');
-    expect(seen[1]?.body).toContain('DT5=&');
+  it('clear writes both rows empty', async () => {
+    const s = await sign();
+    const led = new TelnetLed(units(s.port), 3000, new RecordingLogger());
+    expect(await led.clear('RIGHT')).toBe('ok');
+    await closed(s, 1);
+    expect(s.messages).toEqual(['!@']);
   });
 
-  it('truncates the text to 30 characters', async () => {
-    const { port, seen } = await serve(sign);
-    const led = new HuiduLed({ LEFT: unit(port), RIGHT: unit(port) }, 1000, new RecordingLogger());
+  it('keeps the text to 30 printable ASCII characters and never lets it break the format', async () => {
+    const s = await sign();
+    const led = new TelnetLed(units(s.port), 3000, new RecordingLogger());
     await led.show('LEFT', 'A'.repeat(50));
-    expect(seen[1]?.body).toContain(`DT1=${'A'.repeat(30)}&`);
+    await led.show('LEFT', 'a!b@c\u00e9');
+    await closed(s, 2);
+    expect(s.messages).toEqual([`!${'A'.repeat(30)}@`, '!a b c?@']);
   });
 
-  it('no token means failed login and no write', async () => {
-    const { port, seen } = await serve((_r, res) => res.end('bad credentials'));
+  it('an unreachable sign fails', async () => {
     const logger = new RecordingLogger();
-    const led = new HuiduLed({ LEFT: unit(port), RIGHT: unit(port) }, 1000, logger);
+    const led = new TelnetLed(units(1), 500, logger);
     expect(await led.show('LEFT', 'X')).toBe('failed');
-    expect(seen).toHaveLength(1);
-    expect(logger.events()).toContain('led_login_failed');
+    expect(logger.events()).toContain('led_error');
   });
 
-  it('a non-200 write fails; a hung sign times out; an unreachable sign fails', async () => {
-    const bad = await serve((r, res) => {
-      if (r.url === '/') res.end('token=1');
-      else {
-        res.statusCode = 500;
-        res.end();
-      }
-    });
-    expect(
-      await new HuiduLed(
-        { LEFT: unit(bad.port), RIGHT: unit(bad.port) },
-        1000,
-        new RecordingLogger(),
-      ).show('LEFT', 'X'),
-    ).toBe('failed');
-
-    const hung = await serve(() => undefined);
+  it('a sign that never settles fails at the timeout', async () => {
+    const s = await sign();
+    s.chatterMs = 50;
     const started = Date.now();
-    expect(
-      await new HuiduLed(
-        { LEFT: unit(hung.port), RIGHT: unit(hung.port) },
-        200,
-        new RecordingLogger(),
-      ).show('LEFT', 'X'),
-    ).toBe('failed');
+    const led = new TelnetLed(units(s.port), 400, new RecordingLogger());
+    expect(await led.show('LEFT', 'X')).toBe('failed');
     expect(Date.now() - started).toBeLessThan(1500);
-
-    expect(
-      await new HuiduLed({ LEFT: unit(1), RIGHT: unit(1) }, 200, new RecordingLogger()).show(
-        'LEFT',
-        'X',
-      ),
-    ).toBe('failed');
   });
 
   it('serialises writes to one sign', async () => {
-    let inFlight = 0;
-    let maxInFlight = 0;
-    const { port } = await serve((r, res) => {
-      inFlight += 1;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-      setTimeout(() => {
-        inFlight -= 1;
-        res.end(r.url === '/' ? 'token=1' : 'ok');
-      }, 20);
-    });
-    const led = new HuiduLed({ LEFT: unit(port), RIGHT: unit(port) }, 1000, new RecordingLogger());
+    const s = await sign();
+    const led = new TelnetLed(units(s.port), 3000, new RecordingLogger());
     await Promise.all([led.show('LEFT', 'A'), led.show('LEFT', 'B'), led.clear('LEFT')]);
-    expect(maxInFlight).toBe(1);
+    await closed(s, 3);
+    expect(s.maxOpen).toBe(1);
+    expect(s.messages).toEqual(['!A@', '!B@', '!@']);
   });
 });
 

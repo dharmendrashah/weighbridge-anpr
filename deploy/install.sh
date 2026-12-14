@@ -8,6 +8,7 @@
 #   WB_VERSION               install this version instead of the one this script belongs to
 #   WB_CONFIG                a ready config.json to install on a first install (the service then starts)
 #   WB_FORCE=--force         update even while a vehicle cycle is running
+#   WB_AUTO_UPDATE=0         do not turn on the hourly auto-update (wb-controller auto-update on|off)
 #   WB_SKIP_DOCKER_INSTALL=1 fail instead of installing Docker when it is missing
 #   GHCR_USER, GHCR_TOKEN    registry login, only if the image is private
 #   WB_REPO, WB_IMAGE, WB_HOME   other repository, image or install directory
@@ -16,7 +17,7 @@ set -euo pipefail
 
 BAKED_VERSION="__VERSION__"
 TMP=""
-UNIT_PATH=/etc/systemd/system/wb-controller.service
+UNIT_DIR=/etc/systemd/system
 CLI_PATH=/usr/local/bin/wb-controller
 
 say() { echo "==> $*"; }
@@ -68,6 +69,8 @@ main() {
     docker image inspect "$image:$version" >/dev/null 2>&1 || die "image $image:$version is not present"
   fi
 
+  local first_update_timer=""
+  [ -f "$UNIT_DIR/wb-controller-update.timer" ] || first_update_timer=1
   install_files "$home" "$tmp"
   if [ -n "$fresh" ]; then
     printf 'WB_REPO=%s\nWB_IMAGE=%s\nWB_VERSION=%s\nWB_PREVIOUS=\nWB_HTTP_PORT=8080\n' \
@@ -77,6 +80,9 @@ main() {
 
   systemctl daemon-reload
   systemctl enable wb-controller >/dev/null
+  if [ -n "$first_update_timer" ] && [ "${WB_AUTO_UPDATE:-1}" != 0 ]; then
+    systemctl enable --now wb-controller-update.timer >/dev/null
+  fi
 
   if [ -z "$fresh" ]; then
     say "switching the running controller to $version"
@@ -96,7 +102,8 @@ MSG
 
   cat <<MSG
 Done. It starts by itself when the host boots.
-  wb-controller status | logs -f | tui | update | rollback | config | restart | uninstall
+  wb-controller status | logs -f | tui | update | rollback | config | restart | auto-update | uninstall
+New releases are installed by itself when no vehicle cycle is running (wb-controller auto-update off to stop that).
 MSG
   if [ -n "$fresh" ] && [ -z "${WB_CONFIG:-}" ]; then
     echo "ANPR bearer token (auth.anprToken): $(sed -n 's/.*"anprToken": *"\([^"]*\)".*/\1/p' "$home/config/config.json")"
@@ -116,7 +123,7 @@ install_docker() {
 fetch_assets() {
   local repo="$1" version="$2" tmp="$3" name
   local base="https://github.com/$repo/releases/download/v$version"
-  local names=(wb-controller docker-compose.yml docker-compose.audio.yml wb-controller.service config.example.json)
+  local names=(wb-controller docker-compose.yml docker-compose.audio.yml wb-controller.service wb-controller-update.service wb-controller-update.timer config.example.json)
   if [ -n "${WB_SOURCE_DIR:-}" ]; then
     for name in "${names[@]}"; do cp "$WB_SOURCE_DIR/$name" "$tmp/$name"; done
     return 0
@@ -132,7 +139,7 @@ install_files() {
   local home="$1" tmp="$2"
   mkdir -p "$home/config"
   install -m 0644 "$tmp/docker-compose.yml" "$tmp/docker-compose.audio.yml" "$home/"
-  install -m 0644 "$tmp/wb-controller.service" "$UNIT_PATH"
+  install -m 0644 "$tmp/wb-controller.service" "$tmp/wb-controller-update.service" "$tmp/wb-controller-update.timer" "$UNIT_DIR/"
   # New file, then rename: an update runs from the old copy of this script.
   sed "s|^WB_HOME_DEFAULT=.*|WB_HOME_DEFAULT=$home|" "$tmp/wb-controller" >"$CLI_PATH.new"
   chmod 0755 "$CLI_PATH.new"

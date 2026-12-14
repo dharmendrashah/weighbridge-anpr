@@ -25,7 +25,7 @@ import { AdamSensors } from './infrastructure/adam/adam-sensors.js';
 import { AplayAudio, DisabledAudio } from './infrastructure/audio/aplay-audio.js';
 import type { AppConfig } from './infrastructure/config/schema.js';
 import { maskSecrets } from './infrastructure/config/load-config.js';
-import { DisabledLed, HuiduLed } from './infrastructure/huidu/huidu-led.js';
+import { DisabledLed, TelnetLed } from './infrastructure/led/telnet-led.js';
 import { createPublicServer } from './infrastructure/http/public-server.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { EventRing } from './infrastructure/logging/event-ring.js';
@@ -86,7 +86,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
 
   const led: LedDisplay =
     config.led.enabled && config.led.left && config.led.right
-      ? new HuiduLed(
+      ? new TelnetLed(
           { LEFT: config.led.left, RIGHT: config.led.right },
           config.led.timeoutMs,
           logger,

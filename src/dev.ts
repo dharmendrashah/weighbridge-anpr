@@ -1,6 +1,7 @@
 // Development entry, not shipped in the image: the real service against fake ADAM, LED and kiosk
 // servers on localhost. Type 0, 1 or 2 + Enter to toggle an input, "all" or "none" for the lot.
 import { createServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,11 +31,11 @@ const vector = {
 };
 new ServerTCP(vector, { host: '127.0.0.1', port: ADAM_PORT, unitID: 255 });
 
-createServer((req, res) => {
-  req.resume();
-  req.on('end', () => {
-    res.end(req.url === '/' ? 'token=devtoken' : 'ok');
+createNetServer((socket) => {
+  socket.on('data', (data: Buffer) => {
+    process.stdout.write(`led: ${data.toString('ascii')}\n`);
   });
+  socket.on('error', () => undefined);
 }).listen(LED_PORT, '127.0.0.1');
 
 createServer((req, res) => {
@@ -65,8 +66,8 @@ const config = parseConfig(
     barrier: { leftCoil: 16, rightCoil: 17, pulseMs: 500 },
     sensors: { middle: 1, ends: [2, 0] },
     led: {
-      left: { host: '127.0.0.1', port: LED_PORT, password: 'x' },
-      right: { host: '127.0.0.1', port: LED_PORT, password: 'x' },
+      left: { host: '127.0.0.1', port: LED_PORT },
+      right: { host: '127.0.0.1', port: LED_PORT },
     },
     audio: { enabled: false },
     kiosk: { url: `http://127.0.0.1:${KIOSK_PORT}/` },

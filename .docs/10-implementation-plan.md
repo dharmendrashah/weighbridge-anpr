@@ -52,7 +52,7 @@ Build and contract-test one at a time, riskiest first.
 
 1. ADAM: connection (per-request mutex, socket destroy on error, keepalive), `BarrierController` with `pendingOff` / relay guard / `shutdown`, `PlatformSensors` (single FC02 request), idle monitor.
 2. Kiosk client.
-3. Huidu LED adapter (`node:http`, no pooling, exact bodies from [02 §4](02-hardware.md)).
+3. Telnet LED adapter (`node:net`, negotiation refused, `!row1@row2`, [02 §4](02-hardware.md)).
 4. ALSA audio player.
 
 Exit: contract tests in [09 §4](09-testing-strategy.md) pass for all four. Real

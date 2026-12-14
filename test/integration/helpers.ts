@@ -6,6 +6,7 @@ import { parseConfig } from '../../src/infrastructure/config/load-config.js';
 import type { AppConfig } from '../../src/infrastructure/config/schema.js';
 import { createService, type Service } from '../../src/service.js';
 import { FakeAdamServer, freePort } from '../fakes/adam-server.js';
+import { FakeTelnetSign } from '../fakes/telnet-sign.js';
 
 export interface Recorded {
   method: string | undefined;
@@ -54,7 +55,7 @@ export class LocalHttp {
 
 export interface Site {
   adam: FakeAdamServer;
-  led: LocalHttp;
+  led: FakeTelnetSign;
   kiosk: LocalHttp;
   service: Service;
   config: AppConfig;
@@ -71,11 +72,11 @@ export async function startSite(
 ): Promise<Site> {
   const adam = await FakeAdamServer.start();
   if (options.adamDown === true) await adam.stop();
-  const led = await LocalHttp.start();
+  const led = await FakeTelnetSign.start();
   const kiosk = await LocalHttp.start();
   const httpPort = await freePort();
   const socket = join(mkdtempSync(join(tmpdir(), 'wb-')), 'admin.sock');
-  const unit = { host: '127.0.0.1', port: led.port, password: 'pw' };
+  const unit = { host: '127.0.0.1', port: led.port };
   const config = parseConfig(
     JSON.stringify({
       weighbridgeId: 'WB-IT',

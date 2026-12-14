@@ -98,16 +98,14 @@ site sets its own.
 | `sensors.pollIntervalMs` | `100` | Sensor polling during a cycle and admission. |
 | `sensors.idlePollIntervalMs` | `5000` | Read when no cycle runs, only to log state transitions (`adam_offline`, `platform_occupied`, ...). Never changes behaviour. |
 
-### LED (Huidu)
+### LED (telnet)
 
 | Key | Default | Notes |
 |-----|---------|-------|
 | `led.enabled` | `true` | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
-| `led.timeoutMs` | `3000` | Per HTTP call. |
+| `led.timeoutMs` | `3000` | Per write: connect, telnet negotiation and send. |
 | `led.left.host`, `led.right.host` | **required if enabled** | Per site. |
-| `led.<side>.port` | `80` | |
-| `led.<side>.username` | `admin` | |
-| `led.<side>.password` | **required if enabled** | Never logged. |
+| `led.<side>.port` | `80` | The sign's telnet port. `80` is what the reference config uses, **ASSUMED**. |
 
 ### Audio
 

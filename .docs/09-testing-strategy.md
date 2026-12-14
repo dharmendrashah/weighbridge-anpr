@@ -116,7 +116,7 @@ fake. This is how Liskov is kept honest.
 | Adapter | Protocol fake | Checks |
 |---------|---------------|--------|
 | ADAM | `modbus-serial` TCP server in the test | FC02 single-request snapshot of all sensors, FC05 ON/OFF order and timing, write retries, **no** retry on reads, `unknown` on read failure, mutex held per request and not across the pulse, socket destroyed after a timeout and **recovery after the fake drops mid-session without a restart**, `pendingOff` at boot, OFF after a failed ON, `shutdown` within budget |
-| Huidu LED | Small `http.createServer` that mimics login and the weird `token=\n10447` page, answers with `Connection: close` and sometimes closes mid-reply | Login before every write, token regex, the exact body with `SBM=2` twice and `DT1..DT8`, 30-char limit, both rows always sent, `clear`, success only on 200, no pooled sockets |
+| Telnet LED | `FakeTelnetSign`: a `node:net` server that sends `IAC DO` on connect, records what each connection wrote, and can chatter forever | Options refused with `WONT`, exact bytes `!row1@`, `clear` is `!@`, 30-char and ASCII-only rule, `!`/`@` stripped, refused connection fails, a sign that never settles fails at the timeout, one connection at a time |
 | Kiosk | Local HTTP server | Body shape and `Content-Type`, success only on `200`, timeout |
 | Audio | Fake `aplay` script on `PATH` | Right `-D` device, serialised plays, SIGTERM then SIGKILL on timeout |
 

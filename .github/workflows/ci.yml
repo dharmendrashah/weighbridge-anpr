@@ -42,7 +42,7 @@ jobs:
           docker build -t ci/wb-hardware-controller:0.0.1 .
           docker tag ci/wb-hardware-controller:0.0.1 ci/wb-hardware-controller:0.0.2
       - name: Package the release files
-        run: scripts/package-release.sh 0.0.1 "$RUNNER_TEMP/rel1" && scripts/package-release.sh 0.0.2 "$RUNNER_TEMP/rel2"
+        run: scripts/package-release.sh 0.0.1 "$RUNNER_TEMP/rel1" && scripts/package-release.sh 0.0.2 "$RUNNER_TEMP/rel2" && scripts/package-release.sh 0.0.3 "$RUNNER_TEMP/rel3"
       - name: Install, start, autostart
         run: |
           sed 's/"port": 8080/"port": 18080/' config.example.json > "$RUNNER_TEMP/config.json"
@@ -58,6 +58,17 @@ jobs:
           test "$(wb-controller version)" = 0.0.2
           wb-controller rollback
           test "$(wb-controller version)" = 0.0.1
+      - name: Auto-update (skips a rolled-back version, installs a newer one, prunes old images)
+        run: |
+          systemctl is-enabled wb-controller-update.timer
+          auto() { sudo -E env WB_LATEST="$1" WB_INSTALLER="$RUNNER_TEMP/rel$2/install.sh" WB_SOURCE_DIR="$RUNNER_TEMP/rel$2" \
+            WB_IMAGE=ci/wb-hardware-controller WB_SKIP_PULL=1 wb-controller _auto-update; }
+          auto 0.0.2 2
+          test "$(wb-controller version)" = 0.0.1
+          docker tag ci/wb-hardware-controller:0.0.1 ci/wb-hardware-controller:0.0.3
+          auto 0.0.3 3
+          test "$(wb-controller version)" = 0.0.3
+          if docker image inspect ci/wb-hardware-controller:0.0.2 >/dev/null 2>&1; then exit 1; fi
       - name: Survives a restart of the unit and of the container
         run: |
           sudo systemctl restart wb-controller

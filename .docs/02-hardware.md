@@ -137,63 +137,47 @@ project's separate "sensor 2 only" mode.
 S2 alone does not prove a long truck is fully on the platform
 ([07 §6](07-failure-modes.md)).
 
-## 4. LED signs (Huidu HTTP, port 80)
+## 4. LED signs (telnet text, `!row1@row2`)
 
 | Side | Default IP | Status |
 |------|------------|--------|
 | LEFT | from `led.left.host` in `config.json` | Set per site, like the ANPR `config.json` |
 | RIGHT | from `led.right.host` in `config.json` | Same |
 
-No IP is hard-coded in the code. Each side carries its own `host`, `port`,
-`username` and `password`, the same shape as `peripherals.led` in the ANPR
-config. The values in `config.example.json` are placeholders.
+No IP is hard-coded in the code. Each side carries its own `host` and `port`.
+The values in `config.example.json` are placeholders (port `80` is what the
+reference's `simple_text` example uses, **ASSUMED** to be the telnet port of
+the sign: confirm at commissioning).
 
-Exact protocol, copied from `hardware/huidu_led.py` in the reference. Both
-requests are `application/x-www-form-urlencoded`, UTF-8, `urlencode` of an
-**ordered list of pairs** (order matters, the device parses positionally).
+Protocol, copied from `_send_simple_text_telnet` in `hardware/led_display.py`
+in the reference (`protocol: "simple_text"`). **This is the only protocol that
+works on these signs.** The Huidu HTTP login and form, and the vendor binary
+packet, are not used and not carried over.
 
-**1. Login.** `POST http://<host>:<port>/` with body:
+1. Open a TCP connection to `<host>:<port>` and speak telnet. The sign
+   negotiates options on connect. The adapter refuses every option the sign
+   asks for (`DO x` is answered `WONT x`, `WILL x` is answered `DONT x`) and
+   writes once the line has been quiet for 300 ms (at most 1 s after
+   connecting). The reference gets the same pause from `telnetlib3`, which
+   waits for negotiation to settle before returning.
+2. Write the ASCII bytes `!<row1>@<row2>`, no terminator.
+3. Close the connection (half-close, then drop it after 300 ms if the sign has
+   not hung up). One connection per write.
 
-```
-SBM=0&user1=<username>&pass1=<password>
-```
-
-HTTP Basic auth is ignored by the sign. The reply is an HTML page containing a
-short-lived token in a link, `token=` followed by digits, **possibly after a
-literal newline**. Extract with the byte regex `token=\s*([0-9A-Za-z]+)`. No
-token means failed login (bad credentials), log a warning and skip the write.
-
-**2. Write.** `POST http://<host>:<port>/?p=s&token=<token>` with headers
-`Referer: <that URL>` and `Origin: http://<host>:<port>`, body (this exact
-order, `SBM=2` appears twice):
-
-```
-SBM=2&DT1=<row1>&DT2=1&DT3=2&DT4=1&SBM=2&DT5=<row2>&DT6=1&DT7=2&DT8=1
-```
-
-| Field | Meaning | Value |
-|-------|---------|-------|
-| `DT1` / `DT5` | text of row 1 / row 2 | the text, **truncated to 30 characters**, empty string blanks the row |
-| `DT2` / `DT6` | hold interval (minutes) | `1` |
-| `DT3` / `DT7` | font (`2` = Arial 14 in the sign's dropdown) | `2` |
-| `DT4` / `DT8` | effect (`1` = still, `2` = scroll) | `1` |
-
-- A write is **successful** if the HTTP status is 200. Anything else, a
-  timeout or a socket error is a failed write (warn, best effort).
-- The token expires within minutes. Do a **fresh login before every write**.
-- `show(side, number)` writes row 1 = number, row 2 = empty.
-  `clear(side)` writes both rows empty. **Both rows are always sent**, so stale
-  text on row 2 is always overwritten.
-- Writes to one sign are serialised by a per-sign mutex.
-- The text is sent as given (UTF-8, URL-encoded), after trimming. A number
-  already contains only what ANPR sent (maximum 30 characters by validation).
-- Transport: use `node:http` with a non-pooling agent
-  (`keepAlive: false`, `Connection: close`). The sign's embedded web server
-  closes idle sockets and answers loosely, and pooled keep-alive in Node's
-  built-in `fetch` can fail on reuse. Do **not** use `fetch` for the LED.
-
-The old raw-TCP packet protocol (`!plate@weight`) never worked on these signs.
-It is not carried over.
+- `show(side, number)` writes `!<number>@` (row 2 empty).
+  `clear(side)` writes `!@`. **`!@` as "blank" is an assumption**: the
+  reference never clears the sign (it refuses to send two empty rows).
+  Verify with `bench led <side> --clear` on site ([11](11-open-questions.md)).
+- Text is trimmed, cut to **30 characters**, non-printable and non-ASCII
+  characters become `?`, and `!` and `@` become spaces so a row can never
+  break the format.
+- The sign sends no acknowledgement. A write is **successful** when the text
+  was written and flushed. A refused connection, a socket error or the
+  timeout (`led.timeoutMs`, covering connect, negotiation and write) is a
+  failed write (warn, best effort).
+- Writes to one sign are serialised by a per-sign mutex, so two connections
+  to the same sign never overlap.
+- Transport: `node:net`. No dependency, no `fetch`.
 
 ## 5. Speakers (ALSA on the Linux host)
 

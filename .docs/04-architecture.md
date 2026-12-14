@@ -43,7 +43,7 @@ wb-hardware-controller/
 │  ├─ tui/                      Ink app, built to dist/tui.js (13)
 │  ├─ infrastructure/
 │  │  ├─ adam/                  connection (mutex, retry), barrier, sensors
-│  │  ├─ huidu/                 led-display adapter
+│  │  ├─ led/                    led-display adapter (telnet)
 │  │  ├─ audio/                 aplay adapter
 │  │  ├─ kiosk/                 http kiosk client
 │  │  ├─ http/                  fastify server, routes, zod schemas, error handlers
@@ -150,7 +150,7 @@ business logic.
 | HTTP server | Fastify | Typed, tiny, fast `inject()` for tests |
 | Validation | zod, for both HTTP bodies and `config.json` | One schema library. Config fails fast at boot |
 | Modbus | `modbus-serial` | Maintained, TypeScript types, has a TCP server for test fakes |
-| Outbound HTTP | Built-in `fetch` for the kiosk. `node:http` with a non-pooling agent for Huidu | No extra dependency. The Huidu sign needs `Connection: close` ([02 §4](02-hardware.md)) |
+| Outbound | Built-in `fetch` for the kiosk. `node:net` for the telnet LED signs | No extra dependency ([02 §4](02-hardware.md)) |
 | Logging | pino, JSON to stdout, redacting `authorization`. One instance, also handed to Fastify | Docker collects it. Child logger carries `weighbridgeId` and `cycleId` |
 | Tests | Vitest | Fast, TypeScript native, fake timers |
 | Lint / format | ESLint (typescript-eslint strict) and Prettier | Includes the import rules above |

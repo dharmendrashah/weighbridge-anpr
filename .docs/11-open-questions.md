@@ -24,6 +24,7 @@ by phone.
 | Q16 | ~~Medium~~ | ~~Can ADAM fall back to OFF without the PC?~~ | **Resolved (site):** **no**. Accepted residual risk with software and power mitigations: [02 §3](02-hardware.md). | n/a |
 | Q17 | ~~Medium~~ | ~~Can the site close the entry barrier within about 2 s, and is there a manual release?~~ | **Resolved (site):** yes to both. Verified at commissioning step 9. | n/a |
 | Q18 | Medium | Do operators have SSH or console access to the controller host with permission to run `docker compose exec`, and a terminal of at least 100 × 30? Is an emergency key (`E`) wanted, or is a hardware e-stop already wired to open both barriers? | **Accepted (2026-12-14):** keep the `E` key. Ask the site whether a hardware e-stop exists; if so it is the authority and `E` is a software convenience. Confirm access and a 100 × 30 terminal at commissioning steps 16–19. | The TUI cannot be used, or two emergency paths disagree. Checked at commissioning steps 16–19. |
+| Q19 | Medium | On the telnet LED signs, which port do they listen on, and does `!@` blank the sign? | **Assumed:** port `80` (the reference's `simple_text` example) and `!@` blanks both rows. The reference never clears the sign. | Commissioning: `bench led <side> --clear`, then `bench led <side> TEST`. If `!@` does not blank, use `! @` or a space per row. |
 
 ## How answers are recorded
 

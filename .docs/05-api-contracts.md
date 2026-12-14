@@ -173,7 +173,7 @@ here would break D2.
   `/vehicle-pass`.
 - The kiosk is never called for anything else.
 
-## 6. Outbound: controller to LED (Huidu)
+## 6. Outbound: controller to LED (telnet)
 
 Not a public contract. Exact requests are in [02 §4](02-hardware.md).
 

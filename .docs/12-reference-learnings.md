@@ -12,7 +12,7 @@ and simplifies it.
 | One shared ADAM Modbus connection, serialised, with retries and lazy connect | `hardware/adam_client.py` | `infrastructure/adam/connection.ts` |
 | Relay pulse for the barrier | `hardware/boom_barrier.py` | `BarrierController.open(side)` |
 | Controller never closes barriers | Python change of 2026-08-22 | Same, and stated in [07](07-failure-modes.md) |
-| Huidu HTTP login, token regex, DT1–DT8 form | `hardware/huidu_led.py` | [02 §4](02-hardware.md) |
+| LED text over telnet, `!row1@row2` (the Huidu HTTP driver does not work on these signs) | `hardware/led_display.py` (`simple_text`) | [02 §4](02-hardware.md) |
 | Per-side serialised audio playback | `hardware/pa_system.py` | One queue per device |
 | One vehicle in flight, gated by platform occupancy | `vehicle_state.py` | One lock, plus sensor check at admission |
 | Cooldown and duplicate-plate window | `hardware_flow.py` | Admission checks 5 and 6 |
@@ -66,10 +66,10 @@ manual-submission and bypass endpoints, simulator.
 ## 5. Files read
 
 `hardware/adam_client.py`, `hardware/boom_barrier.py`, `hardware/position.py`,
-`hardware/huidu_led.py`, `hardware/pa_system.py`,
+`hardware/led_display.py`, `hardware/pa_system.py`,
 `hardware/boom_barrier_and_position_sensors.md`, `hardware_flow.py` (header and
 push helper), `app.py` (`/vehicle-pass`, manual submission),
 `config-example.json`, and the `.plan/` notes on barrier and sensor
 integration, the controller split, kiosk default vehicle number, position
-sensor 2 only, Huidu LED, shared weighbridge edge cases, and edge cases and
+sensor 2 only, telnet LED, shared weighbridge edge cases, and edge cases and
 recovery.

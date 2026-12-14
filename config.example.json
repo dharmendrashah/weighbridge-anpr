@@ -16,8 +16,8 @@
   "led": {
     "enabled": true,
     "timeoutMs": 3000,
-    "left": { "host": "172.19.22.9", "port": 80, "username": "admin", "password": "change-me" },
-    "right": { "host": "172.19.22.10", "port": 80, "username": "admin", "password": "change-me" }
+    "left": { "host": "172.19.22.9", "port": 80 },
+    "right": { "host": "172.19.22.10", "port": 80 }
   },
   "audio": {
     "enabled": true,

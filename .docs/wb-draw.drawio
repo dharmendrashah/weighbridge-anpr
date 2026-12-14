@@ -75,7 +75,7 @@
         <mxCell id="adam" value="ADAM I/O&lt;br&gt;Modbus TCP :502&lt;br&gt;barrier relays, position sensors" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
           <mxGeometry x="780" y="60" width="240" height="80" as="geometry" />
         </mxCell>
-        <mxCell id="led" value="LED signs L and R&lt;br&gt;Huidu HTTP :80" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+        <mxCell id="led" value="LED signs L and R&lt;br&gt;Telnet :80" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
           <mxGeometry x="780" y="170" width="240" height="60" as="geometry" />
         </mxCell>
         <mxCell id="spk" value="Speakers L and R&lt;br&gt;USB sound cards, aplay" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
@@ -683,7 +683,7 @@
         <mxCell id="i1" value="adam&lt;br&gt;Modbus, barrier + relay guard, sensors" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
           <mxGeometry x="240" y="100" width="170" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="i2" value="huidu&lt;br&gt;LED adapter" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+        <mxCell id="i2" value="led&lt;br&gt;telnet adapter" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
           <mxGeometry x="440" y="100" width="160" height="60" as="geometry" />
         </mxCell>
         <mxCell id="i3" value="audio&lt;br&gt;aplay adapter" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">

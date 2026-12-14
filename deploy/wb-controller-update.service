@@ -1,0 +1,9 @@
+[Unit]
+Description=Update the weighbridge hardware controller to the latest release
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wb-controller _auto-update
+TimeoutStartSec=900

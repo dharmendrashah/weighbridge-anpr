@@ -8,7 +8,7 @@ import { AdamSensors } from './infrastructure/adam/adam-sensors.js';
 import { AplayAudio } from './infrastructure/audio/aplay-audio.js';
 import { CONFIG_PATH, loadConfig } from './infrastructure/config/load-config.js';
 import type { AppConfig } from './infrastructure/config/schema.js';
-import { HuiduLed } from './infrastructure/huidu/huidu-led.js';
+import { TelnetLed } from './infrastructure/led/telnet-led.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { SystemClock } from './infrastructure/system-clock.js';
 
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
     case 'led': {
       const side = parseSide(first);
       const unit = config.led[side === 'LEFT' ? 'left' : 'right'] ?? fail('led is not configured');
-      const led = new HuiduLed({ LEFT: unit, RIGHT: unit }, config.led.timeoutMs, logger);
+      const led = new TelnetLed({ LEFT: unit, RIGHT: unit }, config.led.timeoutMs, logger);
       const result =
         second === '--clear' || second === undefined
           ? await led.clear(side)

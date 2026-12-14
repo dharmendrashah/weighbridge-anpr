@@ -22,6 +22,7 @@ usage: wb-controller <command>
   bench <command>        commissioning tool (barrier and kiosk need the service stopped)
   config                 edit config.json, validate it, offer a restart
   update [version]       install the latest (or the given) release
+  auto-update [on|off]   hourly check for a new release (on by default). Updates only when idle
   rollback [--force]     go back to the previous version
   version
   uninstall [--purge] [--yes]   --purge also deletes config.json
@@ -144,6 +145,7 @@ cmd_switch() {
     cmd_up
     wait_healthy || die "the controller did not become healthy, see: wb-controller logs"
     say "already on $target, running"
+    prune_images
     return 0
   fi
 
@@ -151,6 +153,7 @@ cmd_switch() {
   env_set WB_VERSION "$target"
   if systemctl restart "$UNIT" && wait_healthy; then
     say "now on $target (previous: $current)"
+    prune_images
     return 0
   fi
   say "$target did not come up healthy, going back to $current" >&2
@@ -158,11 +161,26 @@ cmd_switch() {
   env_set WB_PREVIOUS "$old_previous"
   systemctl restart "$UNIT" || true
   wait_healthy || true
+  prune_images
   die "update to $target failed, back on $current"
+}
+
+# Removes every other version of this image from the host. Keeps the running version and the
+# previous one (for rollback). Images in use are never removed. Other images are not touched.
+prune_images() {
+  local image keep_a keep_b ref
+  image="$(env_get WB_IMAGE)"
+  keep_a="$image:$(env_get WB_VERSION)"
+  keep_b="$image:$(env_get WB_PREVIOUS)"
+  docker images --format '{{.Repository}}:{{.Tag}}' "$image" | while read -r ref; do
+    case "$ref" in *:'<none>' | "$keep_a" | "$keep_b") continue ;; esac
+    if docker rmi "$ref" >/dev/null 2>&1; then say "removed old image $ref"; fi
+  done
 }
 
 latest_version() {
   local url
+  if [ -n "${WB_LATEST:-}" ]; then echo "$WB_LATEST"; return 0; fi # test hook
   url="$(curl -fsSIL -o /dev/null -w '%{url_effective}' "https://github.com/$(env_get WB_REPO)/releases/latest")" ||
     die "cannot reach GitHub"
   case "$url" in */releases/tag/*) basename "$url" ;; *) die "no release found" ;; esac
@@ -173,9 +191,47 @@ cmd_update() {
   [ "$target" != latest ] || target="$(latest_version)"
   target="${target#v}"
   command -v curl >/dev/null || die "curl is required"
+  exec 9>/run/wb-controller-update.lock
+  flock -n 9 || die "another update is already running"
   say "updating to $target"
+  if [ -n "${WB_INSTALLER:-}" ]; then # test hook: run this install.sh instead of downloading it
+    WB_VERSION="$target" WB_FORCE="${WB_FORCE:-}" bash "$WB_INSTALLER"
+    return
+  fi
   curl -fsSL --retry 3 "https://github.com/$(env_get WB_REPO)/releases/download/v$target/install.sh" |
     WB_VERSION="$target" WB_FORCE="${WB_FORCE:-}" bash
+}
+
+# Run by wb-controller-update.timer. Never interrupts a vehicle cycle, never touches a stopped
+# service, never goes backwards, and does not retry a version that failed or was rolled back.
+cmd_auto_update() {
+  local current latest newest state
+  systemctl is-active --quiet "$UNIT" || { say "the service is not running, not updating"; return 0; }
+  latest="$(latest_version)" || { say "cannot reach GitHub, will retry at the next check"; return 0; }
+  latest="${latest#v}"
+  current="$(env_get WB_VERSION)"
+  [ "$latest" != "$current" ] || { say "up to date ($current)"; return 0; }
+  newest="$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)"
+  [ "$newest" = "$latest" ] || { say "latest release $latest is older than $current, nothing to do"; return 0; }
+  [ "$latest" != "$(env_get WB_SKIP)" ] || { say "skipping $latest: it failed or was rolled back. A newer release will be tried"; return 0; }
+  state="$(cycle_state)"
+  [ -z "$state" ] || { say "a vehicle cycle is in progress ($state), will retry at the next check"; return 0; }
+  if ! cmd_update "$latest"; then
+    env_set WB_SKIP "$latest"
+    die "update to $latest failed, skipping that version"
+  fi
+}
+
+cmd_auto_update_switch() {
+  case "${1:-status}" in
+    on) systemctl enable --now wb-controller-update.timer >/dev/null; say "auto-update is on" ;;
+    off) systemctl disable --now wb-controller-update.timer >/dev/null; say "auto-update is off" ;;
+    status)
+      echo "auto-update: $(systemctl is-enabled wb-controller-update.timer 2>/dev/null || echo disabled)"
+      systemctl list-timers wb-controller-update.timer --no-pager 2>/dev/null | sed -n 1,2p
+      ;;
+    *) die "usage: wb-controller auto-update [on|off|status]" ;;
+  esac
 }
 
 cmd_status() {
@@ -183,6 +239,7 @@ cmd_status() {
   previous="$(env_get WB_PREVIOUS)"
   echo "version:   $(env_get WB_VERSION) (previous: ${previous:-none})"
   echo "service:   $(systemctl is-active "$UNIT" || true), $(systemctl is-enabled "$UNIT" || true) at boot"
+  echo "updates:   auto-update $(systemctl is-enabled wb-controller-update.timer 2>/dev/null || echo disabled)"
   container="$(docker inspect -f '{{.State.Status}}, health {{.State.Health.Status}}, since {{.State.StartedAt}}' "$CONTAINER" 2>/dev/null)" ||
     container="not created"
   echo "container: $container"
@@ -251,9 +308,10 @@ cmd_uninstall() {
     read -r -p "Remove the controller${purge:+ AND config.json}? [y/N] " reply
     [ "$reply" = y ] || [ "$reply" = Y ] || die "cancelled"
   fi
+  systemctl disable --now wb-controller-update.timer 2>/dev/null || true
   systemctl disable --now "$UNIT" 2>/dev/null || true
   if docker info >/dev/null 2>&1; then compose down || true; fi
-  rm -f "/etc/systemd/system/$UNIT.service"
+  rm -f "/etc/systemd/system/$UNIT.service" /etc/systemd/system/wb-controller-update.service /etc/systemd/system/wb-controller-update.timer
   systemctl daemon-reload || true
   if [ -n "$purge" ]; then
     rm -rf "$WB_HOME"
@@ -281,11 +339,14 @@ main() {
     tui) cmd_tui "$@" ;;
     bench) cmd_bench "$@" ;;
     config) cmd_config ;;
-    update) cmd_update "${1:-latest}" ;;
+    update) env_set WB_SKIP ""; cmd_update "${1:-latest}" ;;
+    auto-update) cmd_auto_update_switch "${1:-status}" ;;
+    _auto-update) cmd_auto_update ;;
     rollback)
       local previous
       previous="$(env_get WB_PREVIOUS)"
       [ -n "$previous" ] || die "there is no previous version"
+      env_set WB_SKIP "$(env_get WB_VERSION)"
       cmd_switch "$previous" "${1:-}"
       ;;
     version) env_get WB_VERSION ;;

@@ -137,6 +137,7 @@ runs with `audio.enabled` set to `false`.
 | `docker stop` | `SIGTERM`, graceful shutdown per [07 §4](07-failure-modes.md), 15 s grace, 12 s internal hard limit |
 | Crash or host power cut | Docker restarts it. State is lost (D4). Boot forces both barrier coils OFF and blanks both LEDs ([03 §5](03-cycle-flow.md)) |
 | Host reboot | `wb-controller.service` (enabled by the installer) starts after Docker and brings the container up. Docker's `restart: unless-stopped` covers crashes. See §8 |
+| Auto-update | `wb-controller-update.timer` runs hourly (10 min after boot, random delay up to 10 min). See §8 |
 | Upgrade | `wb-controller update`: pulls the new tag first, refuses while a cycle is running (`--force` overrides), validates `config.json` against the new image, restarts, waits for healthy, and goes back to the old tag on its own if it is not healthy |
 | Rollback | `wb-controller rollback` runs the previous tag. No migrations exist |
 
@@ -185,8 +186,9 @@ installer resolves "latest" to a concrete version and records it in
 3. **release**: `gh release create` with generated notes (a tag with `-`, like
    `v0.2.0-rc.1`, is a prerelease) and these assets: `install.sh` (the version
    baked in), `wb-controller`, `docker-compose.yml`,
-   `docker-compose.audio.yml`, `wb-controller.service`, `config.example.json`,
-   `SHA256SUMS`.
+   `docker-compose.audio.yml`, `wb-controller.service`,
+   `wb-controller-update.service`, `wb-controller-update.timer`,
+   `config.example.json`, `SHA256SUMS`.
 
 To cut a release: `scripts/release.sh 0.2.0 --push` from a clean, up-to-date
 `main`.
@@ -208,6 +210,7 @@ It installs Docker if missing, verifies the release files against
 | `/opt/wb-controller/config/config.json` | the site config. Created once, never overwritten, mode 600, owner uid 1000 |
 | `/usr/local/bin/wb-controller` | the operations CLI |
 | `/etc/systemd/system/wb-controller.service` | start at boot |
+| `/etc/systemd/system/wb-controller-update.{service,timer}` | hourly auto-update |
 
 A first install does **not** start the controller: the example config points at
 reference addresses. It prints the generated ANPR bearer token; the operator
@@ -224,6 +227,27 @@ The unit is `Type=oneshot` with `RemainAfterExit`, ordered after
 image's own loader; an invalid config means the controller does not start and
 the reason is in `journalctl -u wb-controller`.
 
+### Auto-update and cleanup
+
+The installer turns on `wb-controller-update.timer` (`WB_AUTO_UPDATE=0` skips it,
+`wb-controller auto-update on|off` toggles it). Each run asks GitHub for the
+latest release (stable only, prereleases never count) and installs it through
+the same path as `wb-controller update`, but only when all of these hold:
+
+- the service is running (a stopped service stays stopped);
+- the release is newer than the installed version (never a downgrade);
+- no vehicle cycle is running; otherwise it retries at the next check;
+- the version was not rolled back or did not already fail on this host
+  (`WB_SKIP` in `.env`). A newer release is tried again. `wb-controller update`
+  clears it.
+
+A bad release rolls back on its own (health check) and is not retried. Output
+is in `journalctl -u wb-controller-update`.
+
+After every switch the host keeps only the running image and the previous one
+(for `rollback`) of this image; the older versions are removed. Other images on
+the host are never touched.
+
 `wb-controller`: `status`, `start|stop|restart`, `logs [-f]`, `tui`, `bench`,
-`config`, `update [version]`, `rollback`, `version`, `uninstall [--purge]`.
+`config`, `update [version]`, `auto-update [on|off]`, `rollback`, `version`, `uninstall [--purge]`.
 `stop` and `restart` refuse while a cycle is running unless `--force`.

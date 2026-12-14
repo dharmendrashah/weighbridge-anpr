@@ -10,8 +10,6 @@ const attempts = z.number().int().min(1).max(10);
 const ledUnit = z.strictObject({
   host: z.string().min(1),
   port: z.number().int().min(1).max(65535).default(80),
-  username: z.string().min(1).default('admin'),
-  password: z.string().min(1),
 });
 const audioUnit = z.strictObject({ device: z.string().min(1) });
 

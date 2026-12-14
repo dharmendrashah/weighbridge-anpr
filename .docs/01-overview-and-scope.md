@@ -12,7 +12,7 @@ without human involvement in the normal case.
 | **ANPR service** | Detects the vehicle, validates it with the backend, decides *which number* to use | `POST /api/v1/vehicles` (inbound) |
 | **Kiosk** (weighbridge terminal and ticket printer) | Receives the number, weighs, prints, reports back | Controller `POST`s to the kiosk URL (outbound); kiosk `POST`s `/vehicle-pass` (inbound) |
 | **ADAM I/O module** | Two relay outputs (barriers) and the position-sensor inputs | Modbus TCP (outbound) |
-| **LED signs** (left, right) | Show the vehicle number | Huidu HTTP (outbound) |
+| **LED signs** (left, right) | Show the vehicle number | Telnet text (outbound) |
 | **Speakers** (left, right) | Play "aage badho" | USB sound cards on the Linux host, ALSA (outbound) |
 | **Operator** (person on site) | Watches the controller, acts in an emergency | The TUI on the controller host, over a local Unix socket ([13](13-operator-tui.md)) |
 
