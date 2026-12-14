@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AplayAudio } from '../../src/infrastructure/audio/aplay-audio.js';
 import { TelnetLed } from '../../src/infrastructure/led/telnet-led.js';
+import { tcpReachable } from '../../src/infrastructure/tcp-reachable.js';
 import { HttpKioskClient } from '../../src/infrastructure/kiosk/http-kiosk-client.js';
 import { RecordingLogger } from '../fakes/fakes.js';
 import { FakeTelnetSign } from '../fakes/telnet-sign.js';
@@ -226,5 +227,17 @@ describe('AplayAudio', () => {
     ]);
     expect(results).toEqual(['ok', 'ok', 'ok']);
     expect(readFileSync(log, 'utf8').trim().split('\n')).toEqual(['start', 'end', 'start', 'end']);
+  });
+});
+
+describe('tcpReachable', () => {
+  it('is true for a listening port and false for a closed one', async () => {
+    const sign = await FakeTelnetSign.start();
+    try {
+      expect(await tcpReachable('127.0.0.1', sign.port, 500)()).toBe(true);
+    } finally {
+      await sign.stop();
+    }
+    expect(await tcpReachable('127.0.0.1', sign.port, 500)()).toBe(false);
   });
 });

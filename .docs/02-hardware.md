@@ -90,6 +90,12 @@ Behaviour rules for the adapter:
    `adam_online`, `platform_occupied` / `platform_clear` / `sensors_unknown`.
    It never changes behaviour. This is how an operator notices an ADAM that
    has been offline for hours.
+7. **Device probe.** When no cycle runs, every 30 s (the first after 5 s) the
+   kiosk and both LED signs get a TCP connect that closes at once, nothing is
+   written. The result feeds the TUI DEVICES pane (`✓` / `✗` with its age), so the
+   kiosk and signs show a state before the first vehicle. It is skipped during a
+   cycle. Audio has no probe (a check would play sound), so it stays `–` until the
+   first play. The latest result of a probe or a real write is what the pane shows.
 
 ### Barrier relays
 

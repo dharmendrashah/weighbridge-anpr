@@ -3,6 +3,7 @@ import pino from 'pino';
 import { ADMIN_SOCKET_PATH } from './admin-contract/index.js';
 import { CycleCoordinator } from './application/cycle-coordinator.js';
 import { CycleWorkflow } from './application/cycle-workflow.js';
+import { DeviceProbe, type ProbeTarget } from './application/device-probe.js';
 import { IdleMonitor } from './application/idle-monitor.js';
 import {
   MeteredAudio,
@@ -27,12 +28,18 @@ import type { AppConfig } from './infrastructure/config/schema.js';
 import { maskSecrets } from './infrastructure/config/load-config.js';
 import { DisabledLed, TelnetLed } from './infrastructure/led/telnet-led.js';
 import { createPublicServer } from './infrastructure/http/public-server.js';
+import { tcpReachable } from './infrastructure/tcp-reachable.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { EventRing } from './infrastructure/logging/event-ring.js';
 import { PinoLogger } from './infrastructure/logging/pino-logger.js';
 import { SystemClock } from './infrastructure/system-clock.js';
 
 export const VERSION = '0.4.1';
+
+/** How often kiosk and LED signs are checked for a connection while idle, and how long one check waits. */
+const PROBE_INTERVAL_MS = 30_000;
+const PROBE_TIMEOUT_MS = 2_000;
+const PROBE_FIRST_DELAY_MS = 5_000;
 
 /** Time the barrier gets to write OFF to every coil on a normal stop (07 §4). */
 export const SHUTDOWN_RELAY_BUDGET_MS = 6000;
@@ -153,6 +160,38 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     intervalMs: config.sensors.idlePollIntervalMs,
   });
 
+  const kioskUrl = new URL(config.kiosk.url);
+  const probeTargets: ProbeTarget[] = [
+    {
+      key: 'kiosk',
+      reachable: tcpReachable(
+        kioskUrl.hostname,
+        Number(kioskUrl.port || (kioskUrl.protocol === 'https:' ? 443 : 80)),
+        PROBE_TIMEOUT_MS,
+      ),
+    },
+  ];
+  if (config.led.enabled && config.led.left && config.led.right) {
+    probeTargets.push(
+      {
+        key: 'led.LEFT',
+        reachable: tcpReachable(config.led.left.host, config.led.left.port, PROBE_TIMEOUT_MS),
+      },
+      {
+        key: 'led.RIGHT',
+        reachable: tcpReachable(config.led.right.host, config.led.right.port, PROBE_TIMEOUT_MS),
+      },
+    );
+  }
+  const deviceProbe = new DeviceProbe({
+    targets: probeTargets,
+    isCycleActive: () => coordinator.hasActiveCycle(),
+    metrics,
+    clock,
+    intervalMs: PROBE_INTERVAL_MS,
+    firstDelayMs: PROBE_FIRST_DELAY_MS,
+  });
+
   const publicApp = createPublicServer({
     coordinator,
     logger,
@@ -201,7 +240,10 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
       for (const side of ['LEFT', 'RIGHT'] as const satisfies readonly Side[]) {
         ports.led.clear(side).catch(() => undefined);
       }
-      monitor = idleMonitor.run(monitorStop.signal);
+      monitor = Promise.all([
+        idleMonitor.run(monitorStop.signal),
+        deviceProbe.run(monitorStop.signal),
+      ]).then(() => undefined);
       await publicApp.listen({ host: config.http.host, port: config.http.port });
       await listenOnSocket(adminApp, socketPath);
       logger.info('listening', {
