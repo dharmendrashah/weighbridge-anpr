@@ -8,7 +8,7 @@
 #   WB_VERSION               install this version instead of the one this script belongs to
 #   WB_CONFIG                a ready config.json to install on a first install (the service then starts)
 #   WB_FORCE=--force         update even while a vehicle cycle is running
-#   WB_AUTO_UPDATE=0         do not turn on the hourly auto-update (wb-controller auto-update on|off)
+#   WB_AUTO_UPDATE=0         do not turn on the auto-update (wb-controller auto-update on|off)
 #   WB_SKIP_DOCKER_INSTALL=1 fail instead of installing Docker when it is missing
 #   GHCR_USER, GHCR_TOKEN    registry login, only if the image is private
 #   WB_REPO, WB_IMAGE, WB_HOME   other repository, image or install directory
@@ -79,6 +79,7 @@ main() {
   install_config "$home" "$tmp"
 
   systemctl daemon-reload
+  systemctl try-restart wb-controller-update.timer || true
   systemctl enable wb-controller >/dev/null
   if [ -n "$first_update_timer" ] && [ "${WB_AUTO_UPDATE:-1}" != 0 ]; then
     systemctl enable --now wb-controller-update.timer >/dev/null

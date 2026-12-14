@@ -14,7 +14,7 @@ sudo wb-controller start
 
 Pin a version with `... | sudo WB_VERSION=0.1.0 bash`.
 It installs Docker if missing, starts at boot and restarts after a crash. It then keeps itself
-up to date: an hourly check installs each new GitHub release when no vehicle cycle is running
+up to date: a check every minute installs each new GitHub release when no vehicle cycle is running
 (`wb-controller auto-update off` to stop), rolls back a release that doesn't come up healthy,
 and removes old images (keeps the running and the previous one). Run the same command again to update by hand. Day to day:
 

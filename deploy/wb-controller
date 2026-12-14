@@ -22,7 +22,7 @@ usage: wb-controller <command>
   bench <command>        commissioning tool (barrier and kiosk need the service stopped)
   config                 edit config.json, validate it, offer a restart
   update [version]       install the latest (or the given) release
-  auto-update [on|off]   hourly check for a new release (on by default). Updates only when idle
+  auto-update [on|off]   check every minute for a new release (on by default). Updates only when idle
   rollback [--force]     go back to the previous version
   version
   uninstall [--purge] [--yes]   --purge also deletes config.json
@@ -139,7 +139,10 @@ cmd_switch() {
   wait_docker
   docker image inspect "$image:$target" >/dev/null 2>&1 || docker pull "$image:$target" ||
     die "cannot pull $image:$target"
-  validate_config "$target" >/dev/null || die "config.json is not valid for $target, nothing changed"
+  validate_config "$target" >/dev/null || {
+    env_set WB_SKIP "$target"
+    die "config.json is not valid for $target, nothing changed"
+  }
   guard_idle "$force"
 
   if [ "$target" = "$current" ]; then
@@ -159,6 +162,7 @@ cmd_switch() {
     return 0
   fi
   say "$target did not come up healthy, going back to $current" >&2
+  env_set WB_SKIP "$target"
   env_set WB_VERSION "$current"
   env_set WB_PREVIOUS "$old_previous"
   systemctl restart "$UNIT" || true
@@ -204,8 +208,9 @@ cmd_update() {
     WB_VERSION="$target" WB_FORCE="${WB_FORCE:-}" bash
 }
 
-# Run by wb-controller-update.timer. Never interrupts a vehicle cycle, never touches a stopped
-# service, never goes backwards, and does not retry a version that failed or was rolled back.
+# Run by wb-controller-update.timer every minute. Never interrupts a vehicle cycle, never touches a
+# stopped service, never goes backwards. A version that was rolled back or has a config that does not
+# fit it is marked in WB_SKIP and not tried again. A network failure is simply retried.
 cmd_auto_update() {
   local current latest newest state
   systemctl is-active --quiet "$UNIT" || { say "the service is not running, not updating"; return 0; }
@@ -218,10 +223,7 @@ cmd_auto_update() {
   [ "$latest" != "$(env_get WB_SKIP)" ] || { say "skipping $latest: it failed or was rolled back. A newer release will be tried"; return 0; }
   state="$(cycle_state)"
   [ -z "$state" ] || { say "a vehicle cycle is in progress ($state), will retry at the next check"; return 0; }
-  if ! cmd_update "$latest"; then
-    env_set WB_SKIP "$latest"
-    die "update to $latest failed, skipping that version"
-  fi
+  cmd_update "$latest" || die "update to $latest failed, will retry at the next check"
 }
 
 cmd_auto_update_switch() {

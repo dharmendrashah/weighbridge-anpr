@@ -140,7 +140,7 @@ runs with `audio.enabled` set to `false`.
 | `docker stop` | `SIGTERM`, graceful shutdown per [07 §4](07-failure-modes.md), 15 s grace, 12 s internal hard limit |
 | Crash or host power cut | Docker restarts it. State is lost (D4). Boot forces both barrier coils OFF and blanks both LEDs ([03 §5](03-cycle-flow.md)) |
 | Host reboot | `wb-controller.service` (enabled by the installer) starts after Docker and brings the container up. Docker's `restart: unless-stopped` covers crashes. See §8 |
-| Auto-update | `wb-controller-update.timer` runs hourly (10 min after boot, random delay up to 10 min). See §8 |
+| Auto-update | `wb-controller-update.timer` runs every minute (2 min after boot). See §8 |
 | Upgrade | `wb-controller update`: pulls the new tag first, refuses while a cycle is running (`--force` overrides), validates `config.json` against the new image, restarts, waits for healthy, and goes back to the old tag on its own if it is not healthy |
 | Rollback | `wb-controller rollback` runs the previous tag. No migrations exist |
 
@@ -220,7 +220,7 @@ It installs Docker if missing, verifies the release files against
 | `/opt/wb-controller/config/config.json` | the site config. Created once, never overwritten, mode 600, owner uid 1000 |
 | `/usr/local/bin/wb-controller` | the operations CLI |
 | `/etc/systemd/system/wb-controller.service` | start at boot |
-| `/etc/systemd/system/wb-controller-update.{service,timer}` | hourly auto-update |
+| `/etc/systemd/system/wb-controller-update.{service,timer}` | auto-update, every minute |
 
 A first install does **not** start the controller: the example config points at
 reference addresses. It prints the generated ANPR bearer token; the operator
@@ -241,17 +241,22 @@ the reason is in `journalctl -u wb-controller`.
 
 The installer turns on `wb-controller-update.timer` (`WB_AUTO_UPDATE=0` skips it,
 `wb-controller auto-update on|off` toggles it). Each run asks GitHub for the
-latest release (stable only, prereleases never count) and installs it through
+latest release (stable only, prereleases never count) every minute, so a host
+is on a new release within about 2 minutes of the release workflow ending (the
+check is one HEAD request to github.com, not the rate-limited API). It installs it through
 the same path as `wb-controller update`, but only when all of these hold:
 
 - the service is running (a stopped service stays stopped);
 - the release is newer than the installed version (never a downgrade);
 - no vehicle cycle is running; otherwise it retries at the next check;
-- the version was not rolled back or did not already fail on this host
-  (`WB_SKIP` in `.env`). A newer release is tried again. `wb-controller update`
-  clears it.
+- the version was not rolled back, and its config check did not fail, on this
+  host (`WB_SKIP` in `.env`). A newer release is tried again. `wb-controller
+  update` clears it.
 
-A bad release rolls back on its own (health check) and is not retried. Output
+A failed download or pull is not marked: it is retried at the next check. A bad
+release rolls back on its own (health check) and is not retried. The release
+workflow publishes the GitHub release as a draft and makes it public only once
+every file is uploaded, so a host never sees a release without its `install.sh`. Output
 is in `journalctl -u wb-controller-update`.
 
 After every switch the host keeps only the running image and the previous one
