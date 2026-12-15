@@ -8,6 +8,7 @@ import {
   MeteredLed,
   MeteredSensors,
 } from '../../src/application/metered.js';
+import { ArrivalLog } from '../../src/application/arrival-log.js';
 import { Metrics } from '../../src/application/metrics.js';
 import { Watchman, type WatchmanConfig } from '../../src/application/watchman.js';
 import type { Notifier } from '../../src/application/ports/notifier.js';
@@ -79,6 +80,7 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
     logger,
     config,
     observer: metrics,
+    arrivals: new ArrivalLog({ clock, logger, goneAfterS: 10, repeatWithinS: 120 }),
   });
   hasRunningCycle = () => coordinator.hasRunningCycle();
   const sent: string[] = [];

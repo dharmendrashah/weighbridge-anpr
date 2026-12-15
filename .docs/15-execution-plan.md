@@ -123,6 +123,15 @@ do, in short plain words. It reaches the operator through the TUI, the command
 
 ### R1. Observe and prepare (0.5.0)
 
+**Built as 0.5.0:** LED cut at 20; `data.reason` accepted and logged; `Timing.p50Ms`;
+`first_sensor_high` log (which sensor rose first, and when) and a `sensor_map` boot line;
+the log-only `ArrivalLog` (`arrival_first`, `arrival_ended` with posts, wait and retry gap,
+`arrival_repeat_after_pass`). Not built, on purpose (YAGNI until R2 needs them): the
+separate `handoverMs` phase (the existing `clear` phase is the same time in today's
+design, now with p50 and p95), `neverDropped`, and the ignored `queue.*` keys (R2 adds them
+with their defaults). Count the week's retry gaps with
+`docker logs wb-controller 2>&1 | grep arrival_ended`.
+
 **Goal:** collect the numbers the design guesses at. One visible change only.
 
 | Area      | Change                                                                                                                                                                                                                                                         |

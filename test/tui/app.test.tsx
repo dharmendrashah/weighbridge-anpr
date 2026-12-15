@@ -240,7 +240,7 @@ describe('actions', () => {
     expect(api.calls).toEqual([]);
   });
 
-  it('LED: pick a side, type the text, trimmed to 30 characters; empty clears', async () => {
+  it('LED: pick a side, type the text, trimmed to 20 characters; empty clears', async () => {
     const { api, press, seen } = mount();
     await seen('WB-01');
     await press('tr');
@@ -252,7 +252,7 @@ describe('actions', () => {
     await press('\r');
     await seen('LED LEFT: cleared');
     expect(api.calls).toEqual([
-      ['led', 'RIGHT', 'A'.repeat(30)],
+      ['led', 'RIGHT', 'A'.repeat(20)],
       ['led', 'LEFT', ''],
     ]);
   });

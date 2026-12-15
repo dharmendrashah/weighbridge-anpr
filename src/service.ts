@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 import pino from 'pino';
 import { ADMIN_SOCKET_PATH } from './admin-contract/index.js';
+import { ArrivalLog } from './application/arrival-log.js';
 import { CycleCoordinator } from './application/cycle-coordinator.js';
 import { CycleWorkflow } from './application/cycle-workflow.js';
 import { DeviceProbe, type ProbeTarget } from './application/device-probe.js';
@@ -13,7 +14,7 @@ import {
   MeteredSensors,
 } from './application/metered.js';
 import { Metrics } from './application/metrics.js';
-import { QuarantineSensors } from './application/quarantine-sensors.js';
+import { endLabel, QuarantineSensors } from './application/quarantine-sensors.js';
 import { OperatorService } from './application/operator-service.js';
 import type { AudioPlayer } from './application/ports/audio-player.js';
 import type { Clock } from './application/ports/clock.js';
@@ -153,6 +154,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     logger,
     config: cycleConfig,
     observer: metrics,
+    arrivals: new ArrivalLog({ clock, logger, goneAfterS: 10, repeatWithinS: 120 }),
   });
   hasRunningCycle = () => coordinator.hasRunningCycle();
   const quiet = config.watchman.quietHours;
@@ -267,6 +269,11 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
         version: VERSION,
         config: maskSecrets(config),
         holdLost: 'an operator hold set before a restart is not kept',
+      });
+      logger.info('sensor_map', {
+        middle: 'S2',
+        ends: config.sensors.ends.map((input, i) => `${endLabel(i)} = input ${String(input)}`),
+        note: 'ends[0] is S1 on the LEFT, ends[1] is S3 on the RIGHT',
       });
       if (config.http.vehiclePassAllowFrom.length === 0) {
         logger.warn('vehicle_pass_unprotected', {

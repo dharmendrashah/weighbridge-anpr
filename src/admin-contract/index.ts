@@ -87,7 +87,9 @@ export const statusSchema = z.object({
 });
 export type AdminStatus = z.infer<typeof statusSchema>;
 
-const timing = z.object({ count: z.number(), avgMs: z.number(), p95Ms: z.number() }).nullable();
+const timing = z
+  .object({ count: z.number(), avgMs: z.number(), p50Ms: z.number().default(0), p95Ms: z.number() })
+  .nullable();
 export const cycleRecordSchema = z.object({
   cycleId: z.string(),
   number: z.string(),

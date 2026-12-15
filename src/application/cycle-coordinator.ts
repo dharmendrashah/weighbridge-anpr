@@ -7,6 +7,7 @@ import type { CycleConfig } from './cycle-config.js';
 import type { CycleWorkflow } from './cycle-workflow.js';
 import type { BarrierController } from './ports/barrier-controller.js';
 import type { Clock } from './ports/clock.js';
+import type { ArrivalObserver } from './arrival-log.js';
 import { noopObserver, type CycleObserver } from './ports/cycle-observer.js';
 import type { LedDisplay } from './ports/led-display.js';
 import type { LogFields, Logger } from './ports/logger.js';
@@ -66,6 +67,7 @@ export interface CoordinatorDeps {
   readonly logger: Logger;
   readonly config: CycleConfig;
   readonly observer?: CycleObserver;
+  readonly arrivals?: ArrivalObserver;
   readonly policy?: AdmissionPolicy;
 }
 
@@ -101,6 +103,18 @@ export class CycleCoordinator {
   // ---- admission ------------------------------------------------------
 
   async submitVehicle(number: VehicleNumber, side: Side): Promise<SubmitResult> {
+    const result = await this.decideVehicle(number, side);
+    if (result.status !== 'shutting_down') {
+      this.d.arrivals?.seen(
+        number.key,
+        side,
+        result.status === 'accepted' ? 'accepted' : result.reason,
+      );
+    }
+    return result;
+  }
+
+  private async decideVehicle(number: VehicleNumber, side: Side): Promise<SubmitResult> {
     const { clock, config } = this.d;
     const now = clock.monotonicMs();
     const isPlaceholder = config.placeholderKeys.includes(number.key);
@@ -253,6 +267,7 @@ export class CycleCoordinator {
     if (reason !== 'operator_reset') this.lastReleaseAtMs = now;
 
     if (outcome.kind === 'completed') {
+      this.d.arrivals?.passed(cycle.number.key);
       const windowMs = config.recentVehicleWindowS * 1000;
       if (windowMs > 0 && !config.placeholderKeys.includes(cycle.number.key)) {
         this.recent.set(cycle.number.key, {

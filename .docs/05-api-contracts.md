@@ -41,10 +41,10 @@ Request:
 { "vehicleNumber": "MH12AB1234", "side": "LEFT" }
 ```
 
-| Field           | Rule                                                                                               |
-| --------------- | -------------------------------------------------------------------------------------------------- |
-| `vehicleNumber` | string, trimmed, 1–30 chars after trim (the LED limit). Must contain at least one letter or digit. |
-| `side`          | `"LEFT"` or `"RIGHT"`. The side the vehicle arrives from.                                          |
+| Field           | Rule                                                                                                                 |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `vehicleNumber` | string, trimmed, 1–30 chars after trim. The sign shows only the first 20. Must contain at least one letter or digit. |
+| `side`          | `"LEFT"` or `"RIGHT"`. The side the vehicle arrives from.                                                            |
 
 No other fields are read. Unknown fields are ignored, not rejected, so ANPR
 can add metadata without breaking us.
@@ -105,12 +105,12 @@ Request, failure:
 { "message": "vehicle failed", "data": { "vehicleNo": "MH12AB1234" } }
 ```
 
-| Field                           | Rule                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `message`                       | Compared case-insensitively after trim. Success: `vehicle pass`, `pass`, `success`. Failure: `vehicle failed`, `vehicle fail`, `failed`, `fail`. Anything else (or missing) is `400`.                                                                                                                                                                                                      |
-| `data.vehicleNo`                | A string, **or** a finite integer within the JS safe-integer range. Normalised before matching. **Required for a success outcome** (missing, `null`, boolean, object, array or an out-of-range number is `400`). Optional for a failure outcome.                                                                                                                                           |
-| `data.weight`, `data.backendId` | Optional, any scalar. Logged only.                                                                                                                                                                                                                                                                                                                                                         |
-| `data.cycleId`                  | Optional string, 1–100 chars. The id the controller sent in its push to the kiosk. If present it **outranks the number**: the callback matches only the active cycle (or the late-pass memory) with that exact id, so a callback from an earlier visit of the same plate is refused. If absent, matching falls back to the number, as before. `vehicleNo` is still required for a success. |
+| Field                                          | Rule                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `message`                                      | Compared case-insensitively after trim. Success: `vehicle pass`, `pass`, `success`. Failure: `vehicle failed`, `vehicle fail`, `failed`, `fail`. Anything else (or missing) is `400`.                                                                                                                                                                                                      |
+| `data.vehicleNo`                               | A string, **or** a finite integer within the JS safe-integer range. Normalised before matching. **Required for a success outcome** (missing, `null`, boolean, object, array or an out-of-range number is `400`). Optional for a failure outcome.                                                                                                                                           |
+| `data.weight`, `data.backendId`, `data.reason` | Optional, any scalar. Logged only. `reason` (0.5.0) explains a `vehicle failed`; the kiosk may send it later.                                                                                                                                                                                                                                                                              |
+| `data.cycleId`                                 | Optional string, 1–100 chars. The id the controller sent in its push to the kiosk. If present it **outranks the number**: the callback matches only the active cycle (or the late-pass memory) with that exact id, so a callback from an earlier visit of the same plate is refused. If absent, matching falls back to the number, as before. `vehicleNo` is still required for a success. |
 
 **Cycle id.** The controller creates it, one per visit (ANPR stays dumb and sends
 only the plate and side). It is returned in the `202`, pushed to the kiosk as

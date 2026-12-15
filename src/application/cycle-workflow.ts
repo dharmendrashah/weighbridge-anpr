@@ -8,6 +8,7 @@ import type { KioskClient } from './ports/kiosk-client.js';
 import type { LedDisplay } from './ports/led-display.js';
 import type { LogFields, Logger } from './ports/logger.js';
 import { allLow, anyHigh, type PlatformSensors } from './ports/platform-sensors.js';
+import { highLabels } from './quarantine-sensors.js';
 import type { CycleConfig } from './cycle-config.js';
 
 export interface WorkflowDeps {
@@ -148,7 +149,10 @@ export class CycleWorkflow {
         log.info('positioned', { waitedMs: t - startedAt });
         return null;
       }
-      if (anyHigh(snap)) armed = true;
+      if (!armed && anyHigh(snap)) {
+        armed = true;
+        log.info('first_sensor_high', { sensors: highLabels(snap), afterMs: t - startedAt });
+      }
       gone.feed(armed && allLow(snap), t);
       if (gone.isStable()) return 'vehicle_left';
       await this.poll(cycle);

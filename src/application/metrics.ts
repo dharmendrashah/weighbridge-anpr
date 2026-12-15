@@ -28,6 +28,7 @@ export interface DeviceStats {
 export interface Timing {
   readonly count: number;
   readonly avgMs: number;
+  readonly p50Ms: number;
   readonly p95Ms: number;
 }
 
@@ -65,8 +66,9 @@ function timing(values: number[]): Timing | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const sum = sorted.reduce((a, b) => a + b, 0);
+  const p50 = sorted[Math.max(0, Math.ceil(sorted.length * 0.5) - 1)] ?? 0;
   const p95 = sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)] ?? 0;
-  return { count: sorted.length, avgMs: Math.round(sum / sorted.length), p95Ms: p95 };
+  return { count: sorted.length, avgMs: Math.round(sum / sorted.length), p50Ms: p50, p95Ms: p95 };
 }
 
 /** In-memory counters and the last 200 cycles. A restart resets them. */

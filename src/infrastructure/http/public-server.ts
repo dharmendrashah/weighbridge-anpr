@@ -97,7 +97,7 @@ export function createPublicServer(d: PublicServerDeps): FastifyInstance {
     const key = raw === undefined || raw === null ? null : normaliseVehicleKey(raw);
     if (kind === 'pass' && key === null) return invalidRequest(reply);
 
-    const { weight, backendId, cycleId } = body.data.data ?? {};
+    const { weight, backendId, cycleId, reason } = body.data.data ?? {};
     const result = await d.coordinator.reportWeighment({
       kind,
       key,
@@ -106,6 +106,7 @@ export function createPublicServer(d: PublicServerDeps): FastifyInstance {
         ...(raw !== undefined && raw !== null && { vehicleNo: String(raw) }),
         ...(weight !== undefined && { weight }),
         ...(backendId !== undefined && { backendId }),
+        ...(reason !== undefined && reason !== null && { reason }),
       },
     });
     switch (result) {

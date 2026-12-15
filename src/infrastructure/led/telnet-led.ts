@@ -9,7 +9,8 @@ export interface LedUnit {
   readonly port: number;
 }
 
-const MAX_TEXT = 30;
+/** The sign is 20 characters wide. */
+const MAX_TEXT = 20;
 /** The sign negotiates telnet options on connect. Write once it has been quiet this long... */
 const QUIET_MS = 300;
 /** ...or this long after connecting, whichever comes first. */

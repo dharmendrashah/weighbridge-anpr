@@ -386,14 +386,14 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
       case 'led':
         return (
           <TextPrompt
-            title={`LED ${dialog.side}: text (max 30 characters, empty clears)`}
+            title={`LED ${dialog.side}: text (max 20 characters, empty clears)`}
             hint="Enter sends, Esc cancels"
             onSubmit={(text) => {
               execute({
                 title: `LED ${dialog.side}`,
                 label: `LED ${dialog.side}`,
                 run: async () => {
-                  await api.led(dialog.side, text.trim().slice(0, 30));
+                  await api.led(dialog.side, text.trim().slice(0, 20));
                   return text.trim() === '' ? 'cleared' : 'written';
                 },
               });

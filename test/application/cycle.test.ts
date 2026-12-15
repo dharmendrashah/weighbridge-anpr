@@ -53,6 +53,34 @@ describe('happy path', () => {
     expect(record?.phases.clear).toBeGreaterThanOrEqual(3000);
   });
 
+  it('logs which sensor rose first', async () => {
+    const h = createHarness();
+    await accepted(h);
+    h.sensors.set('low', 'low', 'high');
+    await h.clock.advance(1000);
+    h.sensors.set('high', 'high', 'high');
+    await h.clock.advance(1000);
+    const rises = h.logger.entries.filter((e) => e.event === 'first_sensor_high');
+    expect(rises).toHaveLength(1);
+    expect(rises[0]?.fields).toMatchObject({ sensors: ['S3'] });
+  });
+
+  it('gives a median beside the 95th percentile', async () => {
+    const h = createHarness();
+    for (const plate of ['A1', 'B2', 'C3']) {
+      await toWeighment(h, plate);
+      await pass(h, plate);
+      await h.reach('AWAITING_CLEAR');
+      h.sensors.empty();
+      await h.idle();
+      await h.clock.advance(15_000);
+    }
+    const total = h.metrics.stats().timings.total;
+    expect(total?.count).toBe(3);
+    expect(total?.p50Ms).toBeGreaterThan(0);
+    expect(total?.p50Ms).toBeLessThanOrEqual(total?.p95Ms ?? 0);
+  });
+
   it('a truck rolling over S2 does not count as positioned', async () => {
     const h = createHarness();
     await accepted(h);

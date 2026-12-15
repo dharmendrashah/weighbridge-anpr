@@ -9,6 +9,13 @@ const RESTORE_READS = 3;
 export const END_LABELS = ['S1', 'S3'] as const;
 export const endLabel = (index: number): string => END_LABELS[index] ?? `E${index + 1}`;
 
+/** The sensors reading high, as operator labels (S1, S2, S3). */
+export const highLabels = (snapshot: SensorSnapshot): string[] => [
+  ...snapshot.ends.flatMap((value, i) => (value === 'high' && i === 0 ? [endLabel(i)] : [])),
+  ...(snapshot.middle === 'high' ? ['S2'] : []),
+  ...snapshot.ends.flatMap((value, i) => (value === 'high' && i > 0 ? [endLabel(i)] : [])),
+];
+
 /**
  * Ignores an end sensor that has been high for `faultAfterS` with no truck on the weighbridge
  * (no running cycle). A truck cannot stand on an end sensor for that long: the sensor is stuck.

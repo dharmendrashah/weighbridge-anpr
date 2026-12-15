@@ -94,13 +94,13 @@ describe('TelnetLed', () => {
     expect(s.messages).toEqual(['!@']);
   });
 
-  it('keeps the text to 30 printable ASCII characters and never lets it break the format', async () => {
+  it('keeps the text to 20 printable ASCII characters and never lets it break the format', async () => {
     const s = await sign();
     const led = new TelnetLed(units(s.port), 3000, new RecordingLogger());
     await led.show('LEFT', 'A'.repeat(50));
     await led.show('LEFT', 'a!b@c\u00e9');
     await closed(s, 2);
-    expect(s.messages).toEqual([`!${'A'.repeat(30)}@`, '!a b c?@']);
+    expect(s.messages).toEqual([`!${'A'.repeat(20)}@`, '!a b c?@']);
   });
 
   it('an unreachable sign fails', async () => {

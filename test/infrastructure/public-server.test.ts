@@ -208,6 +208,15 @@ describe('POST /vehicle-pass', () => {
     expect(c.reports[0]).toMatchObject({ kind: 'failed', key: 'MH12AB1234' });
   });
 
+  it('keeps the reason a failure carries', async () => {
+    const c = setup();
+    await pass({ message: 'vehicle failed', data: { vehicleNo: 'A1', reason: 'overweight' } });
+    expect(c.reports[0]?.details).toMatchObject({ reason: 'overweight' });
+    expect((await pass({ message: 'vehicle failed', data: { reason: null } })).statusCode).toBe(
+      200,
+    );
+  });
+
   it.each([
     ['vehicle pass', 'pass'],
     ['PASS', 'pass'],

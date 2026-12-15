@@ -17,6 +17,7 @@ export const vehiclePassSchema = z.object({
         .optional(),
       weight: scalar.optional(),
       backendId: scalar.optional(),
+      reason: scalar.nullish(),
       cycleId: z.string().min(1).max(100).nullish(),
     })
     .optional(),

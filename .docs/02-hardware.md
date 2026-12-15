@@ -180,7 +180,7 @@ packet, are not used and not carried over.
   `clear(side)` writes `!@`. **`!@` as "blank" is an assumption**: the
   reference never clears the sign (it refuses to send two empty rows).
   Verify with `bench led <side> --clear` on site ([11](11-open-questions.md)).
-- Text is trimmed, cut to **30 characters**, non-printable and non-ASCII
+- Text is trimmed, cut to **20 characters** (the sign is 20 wide; 0.5.0, was 30), non-printable and non-ASCII
   characters become `?`, and `!` and `@` become spaces so a row can never
   break the format.
 - The sign sends no acknowledgement. A write is **successful** when the text

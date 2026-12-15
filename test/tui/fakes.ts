@@ -52,14 +52,14 @@ export const STATS: AdminStats = {
   admission: { accepted: 41 },
   http: { 'POST /api/v1/vehicles 202': 41 },
   timings: {
-    total: { count: 38, avgMs: 401000, p95Ms: 552000 },
+    total: { count: 38, avgMs: 401000, p50Ms: 401000, p95Ms: 552000 },
     admission: null,
     openEntry: null,
-    position: { count: 38, avgMs: 34000, p95Ms: 60000 },
+    position: { count: 38, avgMs: 34000, p50Ms: 34000, p95Ms: 60000 },
     kioskPush: null,
-    weighment: { count: 38, avgMs: 290000, p95Ms: 400000 },
+    weighment: { count: 38, avgMs: 290000, p50Ms: 290000, p95Ms: 400000 },
     openExit: null,
-    clear: { count: 38, avgMs: 52000, p95Ms: 90000 },
+    clear: { count: 38, avgMs: 52000, p50Ms: 52000, p95Ms: 90000 },
   },
   last: [
     {
