@@ -13,6 +13,7 @@ import { Metrics } from '../../src/application/metrics.js';
 import { Watchman, type WatchmanConfig } from '../../src/application/watchman.js';
 import type { Notifier } from '../../src/application/ports/notifier.js';
 import { QuarantineSensors } from '../../src/application/quarantine-sensors.js';
+import { DriverSigns } from '../../src/application/driver-signs.js';
 import { OperatorService } from '../../src/application/operator-service.js';
 import { StatusService } from '../../src/application/status-service.js';
 import { createAdminServer } from '../../src/infrastructure/admin/admin-server.js';
@@ -56,6 +57,7 @@ export const testQueueConfig: QueueConfig = {
   handoverMaxS: 120,
   sideChangeGapS: 10,
   weightCheckS: 30,
+  attentionS: 60,
 };
 
 export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS = 0) {
@@ -126,7 +128,20 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
     });
 
   const watched = watchman({}, false);
-  const operator = new OperatorService({ coordinator, ...metered, logger });
+  const signs =
+    config.queue === null
+      ? null
+      : new DriverSigns({
+          led: metered.led,
+          audio: metered.audio,
+          clock,
+          logger,
+          view: () => coordinator.signView(),
+          intervalMs: 500,
+          attentionS: config.queue.attentionS,
+          overrideMs: 30_000,
+        });
+  const operator = new OperatorService({ coordinator, ...metered, logger, signs });
   const status = new StatusService({
     coordinator,
     barrier: metered.barrier,
@@ -166,6 +181,7 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
     quarantine,
     coordinator,
     operator,
+    signs,
     status,
     ring,
     publicApp: () =>

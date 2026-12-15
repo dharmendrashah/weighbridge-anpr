@@ -116,8 +116,8 @@ export class TelnetLed implements LedDisplay {
     private readonly logger: Logger,
   ) {}
 
-  show(side: Side, text: string): Promise<'ok' | 'failed'> {
-    return this.write(side, text, '');
+  show(side: Side, row1: string, row2 = ''): Promise<'ok' | 'failed'> {
+    return this.write(side, row1, row2);
   }
 
   clear(side: Side): Promise<'ok' | 'failed'> {

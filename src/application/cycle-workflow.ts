@@ -1,7 +1,7 @@
 import { type AbortReason, type Cycle, type CycleOutcome, type Phase } from '../domain/cycle.js';
-import { exitEndIndex, opposite } from '../domain/side.js';
+import { exitEndIndex, opposite, type Side } from '../domain/side.js';
 import { StableCondition } from '../domain/stable-condition.js';
-import type { AudioPlayer } from './ports/audio-player.js';
+import type { AudioClip, AudioPlayer } from './ports/audio-player.js';
 import type { BarrierController } from './ports/barrier-controller.js';
 import type { Clock } from './ports/clock.js';
 import type { KioskClient } from './ports/kiosk-client.js';
@@ -116,6 +116,11 @@ export class CycleWorkflow {
       });
   }
 
+  /** The ordered-waiting clips. The signs are the arbiter's, not the workflow's. */
+  private speak(log: Logger, side: Side, clip: AudioClip): void {
+    this.detached(log, 'audio_play', { clip }, this.d.audio.play(side, clip));
+  }
+
   // 1
   private async openEntry(cycle: Cycle, log: Logger): Promise<AbortReason | null> {
     cycle.state = 'OPENING_ENTRY';
@@ -124,8 +129,12 @@ export class CycleWorkflow {
     this.mark(cycle, 'openEntry', startedAt);
     if (result !== 'ok') return cycle.abort.signal.aborted ? 'shutdown' : 'entry_barrier_fault';
     log.info('barrier_opened', { which: 'entry' });
-    this.detached(log, 'led_show', {}, this.d.led.show(cycle.side, cycle.number.display));
-    this.detached(log, 'audio_play', {}, this.d.audio.play(cycle.side, 'MOVE_FORWARD'));
+    if (this.d.config.queue === null) {
+      this.detached(log, 'led_show', {}, this.d.led.show(cycle.side, cycle.number.display));
+      this.detached(log, 'audio_play', {}, this.d.audio.play(cycle.side, 'MOVE_FORWARD'));
+    } else {
+      this.speak(log, cycle.side, cycle.side === 'LEFT' ? 'GO_LEFT' : 'GO_RIGHT');
+    }
     return this.stopReason(cycle);
   }
 
@@ -167,6 +176,7 @@ export class CycleWorkflow {
     const cfg = this.d.config;
     if (this.forceRequested(cycle, log)) return null;
     cycle.state = 'SENDING_TO_KIOSK';
+    if (this.d.config.queue !== null) this.speak(log, cycle.side, 'KIOSK');
     const startedAt = this.now();
     cycle.pushStarted = true;
     cycle.pushStartedAtMs = startedAt;
@@ -239,6 +249,9 @@ export class CycleWorkflow {
     this.mark(cycle, 'openExit', startedAt);
     if (result !== 'ok') return cycle.abort.signal.aborted ? 'shutdown' : 'exit_barrier_fault';
     log.info('barrier_opened', { which: 'exit' });
+    if (this.d.config.queue !== null) {
+      this.speak(log, cycle.side, cycle.side === 'LEFT' ? 'EXIT_RIGHT' : 'EXIT_LEFT');
+    }
     return null;
   }
 

@@ -39,13 +39,21 @@ export function parseConfig(text: string, baseDir: string): AppConfig {
     const key = normaliseVehicleKey(n);
     return key === null ? [] : [key];
   });
-  const clip = resolve(baseDir, config.audio.clips.moveForward);
-  if (config.audio.enabled && !existsSync(clip)) {
-    throw new ConfigError(`invalid config:\n  audio.clips.moveForward: file not found: ${clip}`);
+  const clips = Object.fromEntries(
+    Object.entries(config.audio.clips).flatMap(([name, file]) =>
+      file === undefined ? [] : [[name, resolve(baseDir, file)]],
+    ),
+  ) as Record<string, string>;
+  if (config.audio.enabled) {
+    for (const [name, file] of Object.entries(clips)) {
+      if (!existsSync(file)) {
+        throw new ConfigError(`invalid config:\n  audio.clips.${name}: file not found: ${file}`);
+      }
+    }
   }
   return {
     ...config,
-    audio: { ...config.audio, clips: { moveForward: clip } },
+    audio: { ...config.audio, clips: clips as AppConfig['audio']['clips'] },
     cycle: { ...config.cycle, placeholderNumbers: normalised },
   };
 }

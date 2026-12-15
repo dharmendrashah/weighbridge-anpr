@@ -5,6 +5,7 @@ import { ArrivalLog } from './application/arrival-log.js';
 import { CycleCoordinator } from './application/cycle-coordinator.js';
 import type { CycleConfig } from './application/cycle-config.js';
 import { CycleWorkflow } from './application/cycle-workflow.js';
+import { DriverSigns } from './application/driver-signs.js';
 import { DeviceProbe, type ProbeTarget } from './application/device-probe.js';
 import { IdleMonitor } from './application/idle-monitor.js';
 import {
@@ -28,6 +29,7 @@ import { AdamBarrier } from './infrastructure/adam/adam-barrier.js';
 import { AdamConnection } from './infrastructure/adam/adam-connection.js';
 import { AdamSensors } from './infrastructure/adam/adam-sensors.js';
 import { AplayAudio, DisabledAudio } from './infrastructure/audio/aplay-audio.js';
+import { clipFiles } from './infrastructure/audio/clip-files.js';
 import type { AppConfig } from './infrastructure/config/schema.js';
 import { maskSecrets } from './infrastructure/config/load-config.js';
 import { DisabledLed, TelnetLed } from './infrastructure/led/telnet-led.js';
@@ -43,6 +45,9 @@ import { SystemClock } from './infrastructure/system-clock.js';
 export const VERSION = '0.6.0';
 
 /** How often kiosk and LED signs are checked for a connection while idle, and how long one check waits. */
+const DRIVER_CLIPS = ['goLeft', 'goRight', 'kiosk', 'exitLeft', 'exitRight', 'operator'] as const;
+const SIGNS_INTERVAL_MS = 500;
+const SIGNS_OVERRIDE_MS = 30_000;
 const PROBE_INTERVAL_MS = 30_000;
 const PROBE_TIMEOUT_MS = 2_000;
 const PROBE_FIRST_DELAY_MS = 5_000;
@@ -116,7 +121,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
   const audio: AudioPlayer = config.audio.enabled
     ? new AplayAudio(
         {
-          clips: { MOVE_FORWARD: config.audio.clips.moveForward },
+          clips: clipFiles(config.audio.clips),
           playTimeoutMs: config.audio.playTimeoutMs,
         },
         logger,
@@ -143,6 +148,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
           handoverMaxS: config.cycle.handoverMaxS,
           sideChangeGapS: config.cycle.sideChangeGapS,
           weightCheckS: config.cycle.weightCheckS,
+          attentionS: config.cycle.attentionS,
         }
       : null,
     pollIntervalMs: config.sensors.pollIntervalMs,
@@ -192,7 +198,19 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
           : { notifier: new WhatsAppNotifier(config.watchman.whatsapp, logger) }),
       })
     : null;
-  const operator = new OperatorService({ coordinator, ...ports, logger });
+  const signs = cycleConfig.queue
+    ? new DriverSigns({
+        led: ports.led,
+        audio: ports.audio,
+        clock,
+        logger,
+        view: () => coordinator.signView(),
+        intervalMs: SIGNS_INTERVAL_MS,
+        attentionS: cycleConfig.queue.attentionS,
+        overrideMs: SIGNS_OVERRIDE_MS,
+      })
+    : null;
+  const operator = new OperatorService({ coordinator, ...ports, logger, signs });
   const status = new StatusService({
     coordinator,
     barrier,
@@ -293,11 +311,24 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
           note: 'http.vehiclePassAllowFrom is empty: /vehicle-pass accepts any source',
         });
       }
+      if (signs !== null && config.audio.enabled) {
+        const silent = DRIVER_CLIPS.filter((name) => config.audio.clips[name] === undefined);
+        if (silent.length > 0) logger.warn('audio_clips_missing', { silent });
+      }
       bootReset = adamBarrier.boot();
-      for (const side of ['LEFT', 'RIGHT'] as const satisfies readonly Side[]) {
-        ports.led.clear(side).catch(() => undefined);
+      if (signs === null) {
+        for (const side of ['LEFT', 'RIGHT'] as const satisfies readonly Side[]) {
+          ports.led.clear(side).catch(() => undefined);
+        }
       }
       monitor = Promise.all([
+        // The signs say STOP from start-up until the relay guard has passed, then follow the cycle.
+        signs === null
+          ? Promise.resolve()
+          : signs
+              .stopMessage()
+              .then(() => bootReset)
+              .then(() => signs.run(monitorStop.signal)),
         idleMonitor.run(monitorStop.signal),
         deviceProbe.run(monitorStop.signal),
         watchman?.run(monitorStop.signal) ?? Promise.resolve(),
@@ -318,7 +349,11 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
       logger.info('shutdown_started');
       monitorStop.abort();
       await coordinator.shutdown();
-      await barrier.shutdown(SHUTDOWN_RELAY_BUDGET_MS);
+      ports.audio.stop();
+      await Promise.all([
+        barrier.shutdown(SHUTDOWN_RELAY_BUDGET_MS),
+        signs?.stopMessage() ?? Promise.resolve(),
+      ]);
       await Promise.all([publicApp.close(), adminApp.close(), monitor, bootReset]);
       await rm(socketPath, { force: true });
       logger.info('shutdown_done');

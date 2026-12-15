@@ -230,6 +230,61 @@ describe('AplayAudio', () => {
   });
 });
 
+describe('AplayAudio priority (15 R3)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aplay-prio-'));
+  const log = join(dir, 'plays.txt');
+  const player = (clips: Record<string, string>) => {
+    const path = join(dir, 'aplay');
+    writeFileSync(path, `#!/bin/sh\necho "$2" >> ${log}\nexec sleep 0.3\n`);
+    chmodSync(path, 0o755);
+    writeFileSync(log, '');
+    return new AplayAudio({ clips, playTimeoutMs: 5000, command: path }, new RecordingLogger());
+  };
+  const played = (): string[] => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);
+  const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const clips = { GO_LEFT: 'go', EXIT_RIGHT: 'exit', KIOSK: 'kiosk', OPERATOR: 'operator' };
+
+  it('a clip with no file is silent and succeeds', async () => {
+    const audio = player({ GO_LEFT: 'go' });
+    expect(await audio.play('LEFT', 'OPERATOR')).toBe('ok');
+    expect(played()).toEqual([]);
+  });
+
+  it('drops a lower clip that arrives while a higher one plays, never playing it late', async () => {
+    const audio = player(clips);
+    const first = audio.play('LEFT', 'KIOSK');
+    await pause(50);
+    expect(await audio.play('LEFT', 'GO_LEFT')).toBe('ok');
+    expect(await audio.play('RIGHT', 'EXIT_RIGHT')).toBe('ok');
+    await first;
+    await pause(100);
+    expect(played()).toEqual(['kiosk']);
+  });
+
+  it('a higher clip stops the lower one and plays at once', async () => {
+    const audio = player(clips);
+    const started = Date.now();
+    const go = audio.play('LEFT', 'GO_LEFT');
+    await pause(50);
+    const operator = audio.play('LEFT', 'OPERATOR');
+    expect(await go).toBe('ok');
+    expect(Date.now() - started).toBeLessThan(250);
+    expect(await operator).toBe('ok');
+    expect(played()).toEqual(['go', 'operator']);
+  });
+
+  it('stop() ends what plays and forgets what waits', async () => {
+    const audio = player(clips);
+    const one = audio.play('LEFT', 'GO_LEFT');
+    await pause(50);
+    const two = audio.play('LEFT', 'GO_LEFT');
+    audio.stop();
+    expect([await one, await two]).toEqual(['ok', 'ok']);
+    await pause(100);
+    expect(played()).toEqual(['go']);
+  });
+});
+
 describe('tcpReachable', () => {
   it('is true for a listening port and false for a closed one', async () => {
     const sign = await FakeTelnetSign.start();

@@ -39,6 +39,15 @@ bidirectional, so `sensors.ends` must list the LEFT end first, then the RIGHT. T
 strict); see [`.docs/06-configuration.md`](.docs/06-configuration.md) and
 [`.docs/15-execution-plan.md`](.docs/15-execution-plan.md). The default `http.port` is 8000.
 
+### Driver signs and voice (0.7.0, same flag)
+
+With `queue.enabled` one writer drives both LED signs (`<plate> GO`, `<plate> KIOSK`, `EXIT`,
+`<plate> WAIT`, `STOP`) and the speaker says GO, KIOSK, EXIT and OPERATOR, each naming its
+side. The six clips are optional config keys (`audio.clips.goLeft`, `goRight`, `kiosk`,
+`exitLeft`, `exitRight`, `operator`); a missing key is silent. Candidates are in
+`assets/audio/`. Try one with `wb-controller bench audio left goLeft`. See
+[`.docs/14-real-world-scenarios.md`](.docs/14-real-world-scenarios.md) section 5.
+
 ## Release
 
 ```sh

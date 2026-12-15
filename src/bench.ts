@@ -7,6 +7,7 @@ import { AdamBarrier } from './infrastructure/adam/adam-barrier.js';
 import { AdamConnection } from './infrastructure/adam/adam-connection.js';
 import { AdamSensors } from './infrastructure/adam/adam-sensors.js';
 import { AplayAudio } from './infrastructure/audio/aplay-audio.js';
+import { CLIP_BY_NAME, clipFiles } from './infrastructure/audio/clip-files.js';
 import { CONFIG_PATH, loadConfig } from './infrastructure/config/load-config.js';
 import type { AppConfig } from './infrastructure/config/schema.js';
 import { TelnetLed } from './infrastructure/led/telnet-led.js';
@@ -17,7 +18,8 @@ const USAGE = `usage: node dist/bench.js [--config <path>] <command>
   sensors                         live S1/S2/S3 (safe while the service runs)
   led <left|right> <text>         write the sign        (safe)
   led <left|right> --clear        blank the sign        (safe)
-  audio <left|right>              play the move-forward clip (safe)
+  audio <left|right> [clip]       play a clip: moveForward (default), goLeft, goRight, kiosk,
+                                  exitLeft, exitRight, operator (safe)
   barrier <left|right>            one pulse. Service must be stopped
   kiosk <number>                  send a number. Service must be stopped`;
 
@@ -141,12 +143,18 @@ async function main(): Promise<void> {
       const side = parseSide(first);
       const audio = new AplayAudio(
         {
-          clips: { MOVE_FORWARD: config.audio.clips.moveForward },
+          clips: clipFiles(config.audio.clips),
           playTimeoutMs: config.audio.playTimeoutMs,
         },
         logger,
       );
-      process.stdout.write(`audio ${side}: ${await audio.play(side, 'MOVE_FORWARD')}\n`);
+      const name = second ?? 'moveForward';
+      const clip =
+        CLIP_BY_NAME[name] ?? fail(`unknown clip ${name}: ${Object.keys(CLIP_BY_NAME).join(', ')}`);
+      const files = clipFiles(config.audio.clips);
+      if (files[clip] === undefined)
+        fail(`audio.clips.${name} is not set in the config: that clip is silent`);
+      process.stdout.write(`audio ${side} ${name}: ${await audio.play(side, clip)}\n`);
       return;
     }
     case 'barrier':

@@ -8,6 +8,7 @@ export interface QueueConfig {
   readonly handoverMaxS: number;
   readonly sideChangeGapS: number;
   readonly weightCheckS: number;
+  readonly attentionS: number;
 }
 
 export interface CycleConfig {

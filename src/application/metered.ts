@@ -102,8 +102,8 @@ export class MeteredLed implements LedDisplay {
     this.metrics.device(`led.${side}`, result === 'ok', this.clock.monotonicMs() - started);
     return result;
   }
-  show(side: Side, text: string): Promise<'ok' | 'failed'> {
-    return this.timed(side, () => this.inner.show(side, text));
+  show(side: Side, row1: string, row2?: string): Promise<'ok' | 'failed'> {
+    return this.timed(side, () => this.inner.show(side, row1, row2));
   }
   clear(side: Side): Promise<'ok' | 'failed'> {
     return this.timed(side, () => this.inner.clear(side));
@@ -122,6 +122,10 @@ export class MeteredAudio implements AudioPlayer {
     const result = await this.inner.play(side, clip);
     this.metrics.device(`audio.${side}`, result === 'ok', this.clock.monotonicMs() - started);
     return result;
+  }
+
+  stop(): void {
+    this.inner.stop();
   }
 }
 

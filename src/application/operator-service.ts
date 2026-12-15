@@ -1,5 +1,6 @@
 import type { Side } from '../domain/side.js';
 import type { CycleCoordinator, OperatorResult, RunMode } from './cycle-coordinator.js';
+import type { DriverSigns } from './driver-signs.js';
 import type { AudioPlayer } from './ports/audio-player.js';
 import type { BarrierController, BarrierResult } from './ports/barrier-controller.js';
 import type { LedDisplay } from './ports/led-display.js';
@@ -22,6 +23,8 @@ export class OperatorService {
       led: LedDisplay;
       audio: AudioPlayer;
       logger: Logger;
+      /** With ordered waiting the signs have one writer; a manual text goes through it. */
+      signs?: DriverSigns | null;
     },
   ) {}
 
@@ -106,7 +109,11 @@ export class OperatorService {
   async writeLed(operator: string, side: Side, text: string): Promise<{ ok: boolean }> {
     const trimmed = text.trim().slice(0, MAX_LED_TEXT);
     const result =
-      trimmed === '' ? await this.d.led.clear(side) : await this.d.led.show(side, trimmed);
+      this.d.signs != null
+        ? await this.d.signs.hold(side, trimmed)
+        : trimmed === ''
+          ? await this.d.led.clear(side)
+          : await this.d.led.show(side, trimmed);
     this.log('led', operator, { side, text: trimmed }, result);
     return { ok: result === 'ok' };
   }

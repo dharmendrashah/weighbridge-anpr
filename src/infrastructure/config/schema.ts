@@ -53,7 +53,17 @@ const audioSchema = z.strictObject({
   enabled: z.boolean().default(true),
   playTimeoutMs: posInt.default(10_000),
   clips: z
-    .strictObject({ moveForward: z.string().min(1).default('assets/audio/move-forward.wav') })
+    .strictObject({
+      /** The test clip, and the GO clip while `queue.enabled` is false. */
+      moveForward: z.string().min(1).default('assets/audio/move-forward.wav'),
+      // Ordered waiting (15 R3). A missing key means that clip is silent.
+      goLeft: z.string().min(1).optional(),
+      goRight: z.string().min(1).optional(),
+      kiosk: z.string().min(1).optional(),
+      exitLeft: z.string().min(1).optional(),
+      exitRight: z.string().min(1).optional(),
+      operator: z.string().min(1).optional(),
+    })
     .prefault({}),
 });
 

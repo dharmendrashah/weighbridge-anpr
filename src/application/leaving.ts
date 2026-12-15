@@ -8,6 +8,12 @@ export interface LeavingConfig {
   readonly sideChangeGapS: number;
 }
 
+/** Whose cycle ended, for the signs. `problem`: a print, weight or kiosk fault the operator must see. */
+export interface LeavingSubject {
+  readonly plate: string;
+  readonly problem: boolean;
+}
+
 export type LeavingBlock = 'bridge_busy' | 'handover' | 'side_change';
 
 /**
@@ -27,6 +33,7 @@ export class Leaving {
     readonly side: Side,
     readonly atMs: number,
     private readonly cfg: LeavingConfig,
+    readonly subject: LeavingSubject = { plate: '', problem: false },
   ) {}
 
   observe(snapshot: SensorSnapshot, nowMs: number): void {

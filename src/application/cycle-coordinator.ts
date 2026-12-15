@@ -5,6 +5,7 @@ import { normaliseVehicleKey, type VehicleNumber } from '../domain/vehicle-numbe
 import type { WaitingEntry } from './waiting-list.js';
 import { AdmissionPolicy } from './admission-policy.js';
 import { bridgeFree } from './bridge-gate.js';
+import type { SignView } from './driver-signs.js';
 import { QueueState, type QueueInfo } from './queue-state.js';
 import type { CycleConfig } from './cycle-config.js';
 import type { CycleWorkflow } from './cycle-workflow.js';
@@ -379,6 +380,35 @@ export class CycleCoordinator {
     return { ok: true };
   }
 
+  /** What the signs need, or null with the flag off (the old direct writes stay). */
+  signView(): SignView | null {
+    const q = this.queue;
+    if (q === null) return null;
+    const now = this.d.clock.monotonicMs();
+    const gate = q.gate();
+    const cycle = this.active;
+    return {
+      nowMs: now,
+      mode: this.mode(),
+      cycle:
+        cycle === null
+          ? null
+          : { plate: cycle.number.display, side: cycle.side, state: cycle.state },
+      leaving:
+        gate === null
+          ? null
+          : {
+              kind: gate.kind,
+              side: gate.side,
+              plate: gate.subject.plate,
+              problem: gate.subject.problem,
+              atMs: gate.atMs,
+              onBridge: !gate.middleStable(),
+            },
+      waiting: q.waiting.list(now).map((e) => ({ plate: e.number.display, side: e.side })),
+    };
+  }
+
   queueInfo(): QueueInfo | null {
     return this.queue?.info(this.active?.exitEndRose ?? false) ?? null;
   }
@@ -475,7 +505,10 @@ export class CycleCoordinator {
     if (this.active === cycle) this.active = null;
     if (reason !== 'operator_reset') this.lastReleaseAtMs = now;
     if (this.queue !== null && reason !== 'shutdown' && reason !== 'vehicle_left') {
-      this.queue.beginLeaving(outcome.kind === 'completed' ? 'passed' : 'aborted', cycle.side);
+      this.queue.beginLeaving(outcome.kind === 'completed' ? 'passed' : 'aborted', cycle.side, {
+        plate: cycle.number.display,
+        problem: reason !== null && LATE_PASS_REASONS.has(reason),
+      });
     }
 
     if (outcome.kind === 'completed') {
@@ -509,7 +542,7 @@ export class CycleCoordinator {
       endedAtMs: now,
     });
 
-    if (reason !== 'shutdown') {
+    if (reason !== 'shutdown' && this.queue === null) {
       this.d.led.clear(cycle.side).catch(() => undefined);
     }
   }

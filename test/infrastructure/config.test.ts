@@ -129,6 +129,22 @@ describe('config', () => {
     );
   });
 
+  it('the six ordered-waiting clips are optional, resolved, and checked when set', () => {
+    expect(load().audio.clips.goLeft).toBeUndefined();
+    const c = load((x) => {
+      x.audio!.clips = {
+        goLeft: 'assets/audio/move-forward.wav',
+        operator: 'assets/audio/move-forward.wav',
+      };
+    });
+    expect(c.audio.clips.goLeft).toBe(resolve(root, 'assets/audio/move-forward.wav'));
+    expect(c.audio.clips.kiosk).toBeUndefined();
+    fails(
+      (x) => ((x.audio!.clips as Record<string, string>).kiosk = 'nope.wav'),
+      'audio.clips.kiosk: file not found',
+    );
+  });
+
   it('placeholders are normalised', () => {
     expect(
       load((c) => (c.cycle!.placeholderNumbers = ['0000', 'unknown-1'])).cycle.placeholderNumbers,

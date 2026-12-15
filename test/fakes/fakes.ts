@@ -67,11 +67,11 @@ export class FakeBarrier implements BarrierController {
 }
 
 export class FakeLed implements LedDisplay {
-  shown: { side: Side; text: string }[] = [];
+  shown: { side: Side; text: string; row2?: string }[] = [];
   cleared: Side[] = [];
   result: 'ok' | 'failed' = 'ok';
-  show(side: Side, text: string): Promise<'ok' | 'failed'> {
-    this.shown.push({ side, text });
+  show(side: Side, text: string, row2?: string): Promise<'ok' | 'failed'> {
+    this.shown.push(row2 === undefined ? { side, text } : { side, text, row2 });
     return Promise.resolve(this.result);
   }
   clear(side: Side): Promise<'ok' | 'failed'> {
@@ -82,7 +82,11 @@ export class FakeLed implements LedDisplay {
 
 export class FakeAudio implements AudioPlayer {
   played: { side: Side; clip: AudioClip }[] = [];
+  stops = 0;
   result: 'ok' | 'failed' = 'ok';
+  stop(): void {
+    this.stops += 1;
+  }
   play(side: Side, clip: AudioClip): Promise<'ok' | 'failed'> {
     this.played.push({ side, clip });
     return Promise.resolve(this.result);

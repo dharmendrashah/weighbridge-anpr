@@ -1,6 +1,6 @@
 import type { Side } from '../domain/side.js';
 import type { QueueConfig } from './cycle-config.js';
-import { Leaving } from './leaving.js';
+import { Leaving, type LeavingSubject } from './leaving.js';
 import type { Clock } from './ports/clock.js';
 import type { Logger } from './ports/logger.js';
 import type { PlatformSensors } from './ports/platform-sensors.js';
@@ -78,13 +78,19 @@ export class QueueState {
     this.noteProgress();
   }
 
-  beginLeaving(kind: 'passed' | 'aborted', side: Side): void {
-    const leaving = new Leaving(kind, side, this.d.clock.monotonicMs(), {
-      pollIntervalMs: this.d.pollIntervalMs,
-      clearStableMs: this.d.clearStableMs,
-      handoverS: this.d.queue.handoverS,
-      sideChangeGapS: this.d.queue.sideChangeGapS,
-    });
+  beginLeaving(kind: 'passed' | 'aborted', side: Side, subject?: LeavingSubject): void {
+    const leaving = new Leaving(
+      kind,
+      side,
+      this.d.clock.monotonicMs(),
+      {
+        pollIntervalMs: this.d.pollIntervalMs,
+        clearStableMs: this.d.clearStableMs,
+        handoverS: this.d.queue.handoverS,
+        sideChangeGapS: this.d.queue.sideChangeGapS,
+      },
+      subject,
+    );
     this.leaving = leaving;
     this.notClearingLogged = false;
     this.noteProgress();

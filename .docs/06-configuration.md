@@ -125,11 +125,12 @@ site sets its own.
 
 ### Audio
 
-| Key                       | Default                         | Notes                                                                                      |
-| ------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `audio.enabled`           | `true`                          | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
-| `audio.playTimeoutMs`     | `10000`                         | A stuck `aplay` gets SIGTERM after this, SIGKILL 1 s later. Keep it above the clip length. |
-| `audio.clips.moveForward` | `assets/audio/move-forward.wav` | Path relative to `/app` inside the image.                                                  |
+| Key                                                                           | Default                         | Notes                                                                                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audio.enabled`                                                               | `true`                          | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted.                                                                                                                                                                                                                                                                          |
+| `audio.playTimeoutMs`                                                         | `10000`                         | A stuck `aplay` gets SIGTERM after this, SIGKILL 1 s later. Keep it above the clip length.                                                                                                                                                                                                                                                                          |
+| `audio.clips.moveForward`                                                     | `assets/audio/move-forward.wav` | Legacy GO clip while `queue.enabled` is false, and the test clip (`bench audio`, TUI `P`). Path relative to `/app`.                                                                                                                                                                                                                                                 |
+| `audio.clips.goLeft`, `goRight`, `kiosk`, `exitLeft`, `exitRight`, `operator` | none                            | Ordered-waiting clips (15 R3). Optional: a missing key means that clip is silent (warning `audio_clips_missing` at boot). Each file must exist when set. Candidates are in `assets/audio/` (`go-left.wav`, `go-right.wav`, `kiosk.wav`, `exit-left.wav`, `exit-right.wav`, `operator.wav`); listen on site first. `exitLeft` means the truck exits toward the left. |
 
 ### Kiosk
 
@@ -213,8 +214,8 @@ entry (S1), `sensors.ends[1]` the RIGHT entry (S3).
   `cycle.clearStableMs < cycle.clearTimeoutS × 1000`.
 - `http.vehiclePassAllowFrom` entries are valid IPv4 or IPv6 addresses.
 - `kiosk.url` is an absolute `http` or `https` URL.
-- If `audio.enabled` is true, `audio.clips.moveForward`
-  exists on disk. `audio` has no device keys (unknown keys are rejected). If `led.enabled` is true, both LED hosts and passwords are set.
+- If `audio.enabled` is true, `audio.clips.moveForward` and every other clip that is set
+  exist on disk. `audio` has no device keys (unknown keys are rejected). If `led.enabled` is true, both LED hosts and passwords are set.
 
 The TUI adds **no** config keys. Its socket path (`/run/wb/admin.sock`) is a
 constant in code ([13](13-operator-tui.md)).

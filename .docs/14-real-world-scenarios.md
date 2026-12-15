@@ -393,14 +393,14 @@ characters** and copes with the rest itself. So every text is kept to 20
 characters or fewer, a longer plate is truncated to 20, and `MAX_TEXT` in
 `telnet-led.ts` goes from 30 to 20. No config key and no site measurement.
 
-| State                               | LED (side facing the truck)            | Speaker, once |
-| ----------------------------------- | -------------------------------------- | ------------- |
-| Called                              | `<plate> GO`                           | none          |
-| Stable on the bridge                | `<plate> KIOSK`                        | `KIOSK`       |
-| Waiting trucks (same side)          | `STOP`                                 | none          |
-| Opposite queue while a truck leaves | `STOP`                                 | none          |
-| Pass done                           | `EXIT` (only the leaving truck's side) | none          |
-| Print, weight or kiosk problem      | `<plate> WAIT`                         | `OPERATOR`    |
+| State                               | LED (side facing the truck)            | Speaker, once          |
+| ----------------------------------- | -------------------------------------- | ---------------------- |
+| Called                              | `<plate> GO`                           | `GO` for that side     |
+| Stable on the bridge                | `<plate> KIOSK`                        | `KIOSK`                |
+| Waiting trucks (same side)          | `STOP`                                 | none                   |
+| Opposite queue while a truck leaves | `STOP`                                 | none                   |
+| Pass done                           | `EXIT` (only the leaving truck's side) | `EXIT`, the side named |
+| Print, weight or kiosk problem      | `<plate> WAIT`                         | `OPERATOR`             |
 
 Rules:
 
@@ -409,10 +409,13 @@ Rules:
 - The sign is a two-row write (`!row1@row2`): row 1 is the plate, row 2 the word.
   The plate is truncated, never the word. Non-ASCII is sent as `?`.
 - **The speaker has one output and cannot address a side.** `GO` and `EXIT` would
-  be heard by the opposite queue, which does not wait for lights, so they are
-  **sign only**. Only **`KIOSK`** and **`OPERATOR`** are spoken. Each plays
-  **once**, and `OPERATOR` may pre-empt `KIOSK`. One file per clip holds Arabic,
-  then Hindi, then English, and must play inside `audio.playTimeoutMs` (10 s).
+  be heard by the opposite queue, which does not wait for lights. The owner decided
+  (15 R3) that **all four are spoken for now**, and each clip **starts with the side**
+  (`goLeft`, `goRight`, `exitLeft`, `exitRight`, `kiosk`, `operator`). `exitLeft`
+  means the truck **exits toward the left** (it came from the right). Priority
+  `OPERATOR` > `KIOSK` > `EXIT` > `GO`: a lower clip arriving while a higher one
+  plays is dropped, a higher one stops what plays. Each plays **once**. One file per
+  clip holds Arabic, then Hindi, then English, under 8 s (`audio.playTimeoutMs` 10 s).
 - The shutdown and start-up message is `STOP`. Today's code skips the LED clear
   on shutdown on purpose (07 §4), so a stale text is cleared by the start-up write.
 - `STAY - WEIGHING` and `PLEASE LEAVE` are cut. The kiosk screen carries
@@ -430,7 +433,7 @@ Review notes folded in: "platform" is replaced by "weighbridge" or "कांट
 has no Omani speaker (2026-12-16), so the Arabic is **plain Modern Standard
 Arabic** that every Arab driver understands, with no dialect words. The
 languages are **Arabic, then Hindi, then English**, in that order (owner,
-2026-12-16). No Urdu. `audio.clips.moveForward` is retired in 0.7.0.
+2026-12-16). No Urdu. `audio.clips.moveForward` stays in the schema as the legacy and test clip (a strict config must not break).
 
 ## 6. Timers and config
 
