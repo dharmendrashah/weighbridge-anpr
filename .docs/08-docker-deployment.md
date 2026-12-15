@@ -48,7 +48,7 @@ services:
     device_cgroup_rules:
       - 'c 116:* rwm' # ALSA char devices, major 116 (verify with ls -l /dev/snd)
     ports:
-      - '8080:8080' # both numbers = http.port in config.json. Restrict at the firewall to ANPR + kiosk hosts
+      - '8000:8000' # both numbers = http.port in config.json. Restrict at the firewall to ANPR + kiosk hosts
     group_add:
       - '29' # host's `audio` group id, edit per host (quoted number)
     stop_grace_period: 15s
@@ -75,7 +75,7 @@ Why these choices:
   up inside the container because it is the same host directory. A card that
   was unplugged during a play fails that play (warn, best effort).
 - **`http.port` coupling.** The compose `ports` mapping and the healthcheck both
-  depend on `http.port`. The default is `8080`. If a site changes it, change
+  depend on `http.port`. The default is `8000`. If a site changes it, change
   the mapping to match. `dist/healthcheck.js` reads `http.port` from the config
   itself, always connects to `127.0.0.1`, has a 2 s timeout, and exits non-zero
   on any failure or non-200.

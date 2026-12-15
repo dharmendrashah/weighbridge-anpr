@@ -63,8 +63,8 @@ jobs:
         run: |
           version="${{ steps.v.outputs.version }}"
           mkdir smoke && cp config.example.json smoke/config.json
-          docker run -d --name wb --init -v "$PWD/smoke:/app/config:ro" -p 8080:8080 "$IMAGE:$version"
-          for _ in $(seq 1 20); do curl -fs localhost:8080/health && exit 0; sleep 1; done
+          docker run -d --name wb --init -v "$PWD/smoke:/app/config:ro" -p 8000:8000 "$IMAGE:$version"
+          for _ in $(seq 1 20); do curl -fs localhost:8000/health && exit 0; sleep 1; done
           docker logs wb
           exit 1
 

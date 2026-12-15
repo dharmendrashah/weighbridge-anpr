@@ -5,6 +5,7 @@ import type {
   GuardsInfo,
   RunMode,
 } from './cycle-coordinator.js';
+import type { QueueInfo } from './queue-state.js';
 import type { MeteredSensors } from './metered.js';
 import type { QuarantineSensors } from './quarantine-sensors.js';
 import type { WatchedProblem, Watchman } from './watchman.js';
@@ -45,6 +46,7 @@ export interface StatusSnapshot {
     readonly lastAbort: { readonly reason: string; readonly ageMs: number } | null;
   };
   readonly watchman: readonly WatchedProblem[];
+  readonly queue: QueueInfo | null;
   readonly devices: {
     readonly barrier: Readonly<Record<Side, 'idle' | 'pulsing'>>;
     readonly led: Readonly<Record<Side, DeviceSummary | null>>;
@@ -127,6 +129,7 @@ export class StatusService {
       },
       cycle: coordinator.activeInfo(),
       watchman: this.d.watchman?.problems() ?? [],
+      queue: coordinator.queueInfo(),
       guards: { ...coordinator.guardsInfo(), lastAbort: metrics.lastAbort() },
       devices: {
         barrier: {

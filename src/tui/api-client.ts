@@ -42,6 +42,8 @@ export interface AdminApi {
   forceFinish(cycleId: string): Promise<void>;
   hold(held: boolean): Promise<'RUNNING' | 'HELD' | 'SHUTTING_DOWN'>;
   resetGuards(guards: { cooldown: boolean; recent: boolean; lateWindow: boolean }): Promise<void>;
+  skip(plate: string, side: AdminSide): Promise<void>;
+  callNext(force: boolean): Promise<void>;
   led(side: AdminSide, text: string): Promise<void>;
   audio(side: AdminSide): Promise<void>;
   emergency(): Promise<{
@@ -164,6 +166,14 @@ export class AdminClient implements AdminApi {
     lateWindow: boolean;
   }): Promise<void> {
     await this.call(okSchema, 'POST', '/admin/guards/reset', guards);
+  }
+
+  async skip(plate: string, side: AdminSide): Promise<void> {
+    await this.call(okSchema, 'POST', '/admin/queue/skip', { plate, side });
+  }
+
+  async callNext(force: boolean): Promise<void> {
+    await this.call(okSchema, 'POST', '/admin/queue/call-next', { force });
   }
 
   async led(side: AdminSide, text: string): Promise<void> {

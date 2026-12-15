@@ -33,7 +33,7 @@ One JSON file, `config.json`, in the same spirit as the ANPR project's
 {
   "weighbridgeId": "WB-01",
   "logLevel": "info",
-  "http": { "host": "0.0.0.0", "port": 8080, "vehiclePassAllowFrom": ["172.19.22.25"] },
+  "http": { "host": "0.0.0.0", "port": 8000, "vehiclePassAllowFrom": ["172.19.22.25"] },
   "auth": { "anprToken": "change-me" },
   "adam": {
     "host": "172.19.22.7",
@@ -91,7 +91,7 @@ site sets its own.
 | `weighbridgeId`             | **required** | Short name of this weighbridge. Added to every log line.                                                                                                                                                         |
 | `logLevel`                  | `info`       | `debug` shows admission rejections on every retry.                                                                                                                                                               |
 | `http.host`                 | `0.0.0.0`    | Bind inside the container. Limit exposure with compose and the firewall.                                                                                                                                         |
-| `http.port`                 | `8080`       | The compose port mapping must use the same number ([08](08-docker-deployment.md)).                                                                                                                               |
+| `http.port`                 | `8000`       | The compose port mapping must use the same number ([08](08-docker-deployment.md)).                                                                                                                               |
 | `http.vehiclePassAllowFrom` | **required** | Source IPs allowed to call `/vehicle-pass` (just the kiosk). This is the **only** protection on that route, because the kiosk sends no token. An empty array `[]` disables the check and logs a warning at boot. |
 | `auth.anprToken`            | **required** | Bearer token for `POST /api/v1/vehicles`. Never logged.                                                                                                                                                          |
 
@@ -172,9 +172,31 @@ Timer start and end points are defined in [03 §3](03-cycle-flow.md).
 | `cycle.lateCallbackWindowS`   | `900`   | A late `vehicle pass` is honoured this long after `kiosk_unreachable`, `weighment_failed` or `weighment_timeout`. `0` disables.                    |
 | `cycle.placeholderNumbers`    | `["0"]` | Normalised numbers that stand for "unknown plate". They skip the recent window and never get the idempotent `202`. Entries are normalised at load. |
 
+### Ordered waiting (R2, 0.6.0)
+
+All keys have in-code defaults. **The schema is strict: an old image crash-loops on a new
+key, so deploy the image first, then add keys. To roll back, remove the keys first.**
+With `queue.enabled: false` (the default) nothing below is used and the old
+one-truck-at-a-time answers stay. Side mapping is fixed: `sensors.ends[0]` is the LEFT
+entry (S1), `sensors.ends[1]` the RIGHT entry (S3).
+
+| Key                    | Default | Meaning                                                                                                                     |
+| ---------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `queue.enabled`        | `false` | Ordered waiting, the handover gate and the new lifecycle. Needs `sensors.ends` of exactly two entries.                      |
+| `queue.ttlS`           | `10`    | A waiting plate that stops retrying drops out after this long. At least 6 (three missed 2 s retries).                       |
+| `queue.max`            | `20`    | Plates held. The next gets `503 queue_full`. At least 1.                                                                    |
+| `queue.skipBlockS`     | `60`    | An operator-skipped plate is refused this long, or the camera would put it straight back. `0` disables.                     |
+| `queue.stallS`         | `300`   | A non-empty line with no `202` and no finished cycle for this long shows "line is stuck". At least 60.                      |
+| `cycle.handoverS`      | `15`    | After a pass the next truck waits this long (replaces `cooldownAfterReleaseS` and the recent window). Below `handoverMaxS`. |
+| `cycle.handoverMaxS`   | `120`   | A truck that has not left the middle sensor after this long raises `bridge_not_clearing`.                                   |
+| `cycle.sideChangeGapS` | `10`    | A truck from the other side also waits for its entry end to read low and the middle to stay low this long.                  |
+| `cycle.attentionS`     | `60`    | Reserved for the spoken operator alert (R3).                                                                                |
+| `cycle.weightCheckS`   | `30`    | Beyond `handoverS` plus this, a truck still on the bridge raises "check the weight".                                        |
+
 ## 3. Validation rules (checked at boot)
 
 - Unknown keys are rejected, so typos fail loudly.
+- `cycle.handoverS` is below `cycle.handoverMaxS`. `queue.enabled` needs `sensors.ends` of exactly two entries.
 - Every key marked **required** is present.
 - `sensors.middle` must not appear in `sensors.ends`, and `sensors.ends` has
   no duplicates.

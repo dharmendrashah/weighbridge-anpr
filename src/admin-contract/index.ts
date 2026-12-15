@@ -12,6 +12,9 @@ export const ERROR_CODES = [
   'no_active_cycle',
   'not_allowed_in_state',
   'admitting',
+  'stale_entry',
+  'no_waiting',
+  'middle_high',
   'shutting_down',
   'internal',
 ] as const;
@@ -72,6 +75,17 @@ export const statusSchema = z.object({
     })
     .nullable(),
   watchman: z.array(watchedProblem).default([]),
+  queue: z
+    .object({
+      waiting: z.array(
+        z.object({ plate: z.string(), side, position: z.number(), waitingS: z.number() }),
+      ),
+      blocked: z.object({ reason: z.string() }).nullable(),
+      stalled: z.object({ cause: z.string() }).nullable(),
+      alerts: z.array(z.string()),
+    })
+    .nullable()
+    .default(null),
   guards: z.object({
     cooldownRemainingMs: z.number(),
     recent: z.array(remaining),
@@ -152,6 +166,8 @@ export const guardsBody = z.object({
   recent: z.boolean(),
   lateWindow: z.boolean(),
 });
+export const skipBody = z.object({ plate: z.string().min(1), side });
+export const callNextBody = z.object({ force: z.boolean().default(false) });
 export const ledBody = z.object({ side, text: z.string().max(200) });
 
 export const openResultSchema = z.object({ result: barrierResult });

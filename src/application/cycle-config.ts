@@ -1,4 +1,17 @@
+/** Ordered waiting (15 R2). `CycleConfig.queue` is null while `queue.enabled` is false. */
+export interface QueueConfig {
+  readonly ttlS: number;
+  readonly max: number;
+  readonly skipBlockS: number;
+  readonly stallS: number;
+  readonly handoverS: number;
+  readonly handoverMaxS: number;
+  readonly sideChangeGapS: number;
+  readonly weightCheckS: number;
+}
+
 export interface CycleConfig {
+  readonly queue: QueueConfig | null;
   readonly pollIntervalMs: number;
   readonly positionStableMs: number;
   readonly positionTimeoutS: number;

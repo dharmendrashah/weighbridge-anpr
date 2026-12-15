@@ -1,8 +1,11 @@
 import { Cycle, type CycleOutcome, type RejectReason } from '../domain/cycle.js';
 import type { Side } from '../domain/side.js';
 import { StableCondition } from '../domain/stable-condition.js';
-import type { VehicleNumber } from '../domain/vehicle-number.js';
+import { normaliseVehicleKey, type VehicleNumber } from '../domain/vehicle-number.js';
+import type { WaitingEntry } from './waiting-list.js';
 import { AdmissionPolicy } from './admission-policy.js';
+import { bridgeFree } from './bridge-gate.js';
+import { QueueState, type QueueInfo } from './queue-state.js';
 import type { CycleConfig } from './cycle-config.js';
 import type { CycleWorkflow } from './cycle-workflow.js';
 import type { BarrierController } from './ports/barrier-controller.js';
@@ -13,6 +16,7 @@ import type { LedDisplay } from './ports/led-display.js';
 import type { LogFields, Logger } from './ports/logger.js';
 import {
   allLow,
+  allUnknown,
   anyHigh,
   type PlatformSensors,
   type SensorSnapshot,
@@ -20,7 +24,12 @@ import {
 
 export type SubmitResult =
   | { readonly status: 'accepted'; readonly cycleId: string }
-  | { readonly status: 'rejected'; readonly reason: RejectReason }
+  | {
+      readonly status: 'rejected';
+      readonly reason: RejectReason;
+      /** Ordered waiting only: where the plate stands (1 is first in line). */
+      readonly position?: number;
+    }
   | { readonly status: 'shutting_down' };
 
 export interface WeighmentReport {
@@ -34,7 +43,13 @@ export interface WeighmentReport {
 export type CallbackResult = 'matched' | 'late_pass' | 'unmatched' | 'shutting_down';
 
 export type OperatorError =
-  'no_active_cycle' | 'stale_cycle' | 'not_allowed_in_state' | 'admitting';
+  | 'no_active_cycle'
+  | 'stale_cycle'
+  | 'not_allowed_in_state'
+  | 'admitting'
+  | 'stale_entry'
+  | 'no_waiting'
+  | 'middle_high';
 export type OperatorResult =
   { readonly ok: true } | { readonly ok: false; readonly error: OperatorError };
 
@@ -94,10 +109,23 @@ export class CycleCoordinator {
   private readonly rejectLog = new Map<string, number>();
   private readonly policy: AdmissionPolicy;
   private readonly observer: CycleObserver;
+  private readonly queue: QueueState | null;
 
   constructor(private readonly d: CoordinatorDeps) {
     this.policy = d.policy ?? new AdmissionPolicy();
     this.observer = d.observer ?? noopObserver;
+    this.queue =
+      d.config.queue === null
+        ? null
+        : new QueueState({
+            sensors: d.sensors,
+            clock: d.clock,
+            logger: d.logger,
+            pollIntervalMs: d.config.pollIntervalMs,
+            clearStableMs: d.config.clearStableMs,
+            queue: d.config.queue,
+            cycleRunning: () => this.hasRunningCycle(),
+          });
   }
 
   // ---- admission ------------------------------------------------------
@@ -114,7 +142,13 @@ export class CycleCoordinator {
     return result;
   }
 
-  private async decideVehicle(number: VehicleNumber, side: Side): Promise<SubmitResult> {
+  private decideVehicle(number: VehicleNumber, side: Side): Promise<SubmitResult> {
+    return this.queue === null
+      ? this.decideClassic(number, side)
+      : this.decideQueued(this.queue, number, side);
+  }
+
+  private async decideClassic(number: VehicleNumber, side: Side): Promise<SubmitResult> {
     const { clock, config } = this.d;
     const now = clock.monotonicMs();
     const isPlaceholder = config.placeholderKeys.includes(number.key);
@@ -172,6 +206,181 @@ export class CycleCoordinator {
     });
     this.start(cycle);
     return { status: 'accepted', cycleId: cycle.cycleId };
+  }
+
+  // ---- ordered waiting (queue.enabled) ---------------------------------
+
+  /**
+   * 15 R2. The plate is entered in the waiting list first. Only the first live plate can get a
+   * `202`, and only when the bridge is free for it; everyone else gets a 409 with the reason.
+   * The slot is taken before the first `await`, so two eligible posts cannot both win.
+   */
+  private async decideQueued(
+    q: QueueState,
+    number: VehicleNumber,
+    side: Side,
+  ): Promise<SubmitResult> {
+    if (this.shuttingDown) return { status: 'shutting_down' };
+    const now = this.d.clock.monotonicMs();
+    const isPlaceholder = this.d.config.placeholderKeys.includes(number.key);
+
+    const active = this.active;
+    if (active !== null && !isPlaceholder && active.number.key === number.key) {
+      if (active.state === 'ADMITTING') return this.refuse(number, side, 'admitting');
+      if (active.side !== side) {
+        this.d.logger.info('side_conflict', { vehicleNumber: number.display, side });
+        return this.refuse(number, side, 'side_mismatch');
+      }
+      this.observer.admission('idempotent');
+      return { status: 'accepted', cycleId: active.cycleId };
+    }
+
+    const listKey = isPlaceholder ? `${number.key}|${side}` : number.key;
+    const touched = q.waiting.touch(listKey, number, side, now);
+    if (touched.kind === 'full') return this.refuse(number, side, 'queue_full');
+    if (touched.kind === 'blocked') return this.refuse(number, side, 'skipped');
+    if (touched.sideConflict) {
+      this.d.logger.info('side_conflict', { vehicleNumber: number.display, side });
+    }
+    if (touched.position > 1) return this.refuse(number, side, 'waiting_turn', touched.position);
+
+    const hold = this.holdReason(q, side, now);
+    if (hold !== null) {
+      q.noteBlock(hold);
+      return this.refuse(number, side, hold, 1);
+    }
+    return this.admitHead(q, touched.entry, { call: false, force: false });
+  }
+
+  /** Why the first in line cannot start right now, from state alone (no sensor read). */
+  private holdReason(q: QueueState, side: Side, now: number): RejectReason | null {
+    if (this.held) return 'held';
+    if (!this.d.barrier.isSafe()) return 'relay_unsafe';
+    if (this.active !== null)
+      return this.active.state === 'ADMITTING' ? 'admitting' : 'bridge_busy';
+    return q.gate()?.blocks(side, now) ?? null;
+  }
+
+  private refuse(
+    number: VehicleNumber,
+    side: Side,
+    reason: RejectReason,
+    position?: number,
+  ): SubmitResult {
+    this.noteRejection(number, side, reason);
+    return position === undefined
+      ? { status: 'rejected', reason }
+      : { status: 'rejected', reason, position };
+  }
+
+  private async admitHead(
+    q: QueueState,
+    entry: WaitingEntry,
+    how: { call: boolean; force: boolean },
+  ): Promise<SubmitResult> {
+    const { clock } = this.d;
+    const { number, side } = entry;
+    const now = clock.monotonicMs();
+    const cycle = new Cycle(number, side, 'full', now);
+    this.active = cycle;
+    const check = await this.checkGate(side, how);
+    const stop = this.shuttingDown ? 'shutting_down' : this.held && !how.call ? 'held' : null;
+    if (!check.ok || stop !== null) {
+      this.active = null;
+      if (stop === 'shutting_down') return { status: 'shutting_down' };
+      const reason = stop ?? (check.ok ? 'held' : check.reason);
+      q.noteBlock(reason);
+      return this.refuse(number, side, reason, 1);
+    }
+    q.waiting.remove(entry.key);
+    q.admitted();
+    cycle.awaitingFreshRise = check.middleHigh;
+    cycle.phases.admission = clock.monotonicMs() - now;
+    this.lastAbort = null;
+    this.observer.admission('accepted');
+    this.d.logger.info('cycle_started', {
+      cycleId: cycle.cycleId,
+      vehicleNumber: number.display,
+      side,
+      ...(how.call && { calledByOperator: true }),
+      ...(check.middleHigh && { middleWasHigh: true }),
+    });
+    this.start(cycle);
+    return { status: 'accepted', cycleId: cycle.cycleId };
+  }
+
+  /** `bridgeFree` held for `admissionClearMs` on live reads. An operator call needs one read only. */
+  private async checkGate(
+    side: Side,
+    how: { call: boolean; force: boolean },
+  ): Promise<{ ok: true; middleHigh: boolean } | { ok: false; reason: RejectReason }> {
+    const { clock, sensors, config } = this.d;
+    const stable = new StableCondition(config.admissionClearMs, 3 * config.pollIntervalMs);
+    const giveUpAt = clock.monotonicMs() + config.admissionClearMs + ADMISSION_SAFETY_MARGIN_MS;
+    for (;;) {
+      const snapshot = await sensors.read();
+      const t = clock.monotonicMs();
+      if (allUnknown(snapshot)) return { ok: false, reason: 'sensors_unreadable' };
+      if (how.call) {
+        const middleHigh = snapshot.middle === 'high';
+        return middleHigh && !how.force
+          ? { ok: false, reason: 'middle_high' }
+          : { ok: true, middleHigh };
+      }
+      const gate = bridgeFree(snapshot, side);
+      if (!gate.free) return { ok: false, reason: gate.reason };
+      stable.feed(true, t);
+      if (stable.isStable()) return { ok: true, middleHigh: false };
+      if (t >= giveUpAt) return { ok: false, reason: 'sensors_unknown' };
+      await clock.sleep(config.pollIntervalMs);
+    }
+  }
+
+  /** Operator "Call next": start the first live plate now, whatever the gate says (13 §3). */
+  async callNext(force: boolean): Promise<OperatorResult> {
+    const q = this.queue;
+    if (q === null) return { ok: false, error: 'no_waiting' };
+    if (this.active !== null) {
+      return {
+        ok: false,
+        error: this.active.state === 'ADMITTING' ? 'admitting' : 'not_allowed_in_state',
+      };
+    }
+    if (this.shuttingDown || this.held || !this.d.barrier.isSafe()) {
+      return { ok: false, error: 'not_allowed_in_state' };
+    }
+    const head = q.waiting.head(this.d.clock.monotonicMs());
+    if (head === null) return { ok: false, error: 'no_waiting' };
+    const result = await this.admitHead(q, head, { call: true, force });
+    if (result.status === 'accepted') return { ok: true };
+    if (result.status === 'rejected' && result.reason === 'middle_high') {
+      return { ok: false, error: 'middle_high' };
+    }
+    return { ok: false, error: 'not_allowed_in_state' };
+  }
+
+  /** Operator "Skip": reset the plate's cycle if it has one, drop it, and refuse it for `skipBlockS`. */
+  async skipPlate(plate: string, side: Side): Promise<OperatorResult> {
+    const q = this.queue;
+    const key = normaliseVehicleKey(plate);
+    if (q === null || key === null) return { ok: false, error: 'stale_entry' };
+    const listKey = this.d.config.placeholderKeys.includes(key) ? `${key}|${side}` : key;
+    const now = this.d.clock.monotonicMs();
+    const cycle = this.active;
+    if (cycle !== null && cycle.number.key === key && cycle.side === side) {
+      if (cycle.state === 'ADMITTING') return { ok: false, error: 'admitting' };
+      q.waiting.skip(listKey, now);
+      cycle.operatorRequest = 'reset';
+      await Promise.race([cycle.done, this.d.clock.sleep(OPERATOR_WAIT_MS)]);
+      return { ok: true };
+    }
+    if (!q.waiting.has(listKey)) return { ok: false, error: 'stale_entry' };
+    q.waiting.skip(listKey, now);
+    return { ok: true };
+  }
+
+  queueInfo(): QueueInfo | null {
+    return this.queue?.info(this.active?.exitEndRose ?? false) ?? null;
   }
 
   private async checkPad(): Promise<{
@@ -265,6 +474,9 @@ export class CycleCoordinator {
 
     if (this.active === cycle) this.active = null;
     if (reason !== 'operator_reset') this.lastReleaseAtMs = now;
+    if (this.queue !== null && reason !== 'shutdown' && reason !== 'vehicle_left') {
+      this.queue.beginLeaving(outcome.kind === 'completed' ? 'passed' : 'aborted', cycle.side);
+    }
 
     if (outcome.kind === 'completed') {
       this.d.arrivals?.passed(cycle.number.key);
@@ -423,6 +635,7 @@ export class CycleCoordinator {
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
+    this.queue?.stop();
     await this.settleAdmission();
     const cycle = this.active;
     if (cycle !== null) {
@@ -442,7 +655,7 @@ export class CycleCoordinator {
   }
 
   hasActiveCycle(): boolean {
-    return this.active !== null;
+    return this.active !== null || this.queue?.gate() != null;
   }
 
   /** A truck is (or may be) on the weighbridge under a cycle: admission is over. */

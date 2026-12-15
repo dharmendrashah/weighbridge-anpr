@@ -120,11 +120,11 @@ describe('OperatorService', () => {
     expect((await h.submit('MH12AB1234', 'LEFT')).status).toBe('accepted');
   });
 
-  it('LED text is trimmed and cut to 30 characters; empty text clears', async () => {
+  it('LED text is trimmed and cut to 20 characters; empty text clears', async () => {
     const h = createHarness();
     const op = setup(h);
     await op.writeLed('r', 'LEFT', `  ${'X'.repeat(40)}  `);
-    expect(h.led.shown[0]?.text).toHaveLength(30);
+    expect(h.led.shown[0]?.text).toHaveLength(20);
     await op.writeLed('r', 'RIGHT', '   ');
     expect(h.led.cleared).toEqual(['RIGHT']);
   });

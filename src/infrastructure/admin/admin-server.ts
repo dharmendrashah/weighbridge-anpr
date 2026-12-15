@@ -6,7 +6,9 @@ import {
   cycleBody,
   guardsBody,
   holdBody,
+  callNextBody,
   ledBody,
+  skipBody,
   OPERATOR_PATTERN,
   sideBody,
   type AdminErrorCode,
@@ -55,6 +57,9 @@ const HTTP_STATUS: Record<AdminErrorCode, number> = {
   no_active_cycle: 409,
   not_allowed_in_state: 409,
   admitting: 409,
+  stale_entry: 409,
+  no_waiting: 409,
+  middle_high: 409,
   shutting_down: 503,
   internal: 500,
 };
@@ -145,6 +150,22 @@ export function createAdminServer(d: AdminServerDeps): FastifyInstance {
     const input = body(guardsBody, request.body, reply);
     if (input === null) return reply;
     return d.operator.clearGuards(request.operator, input);
+  });
+  app.post('/admin/queue/skip', async (request, reply) => {
+    const input = body(skipBody, request.body, reply);
+    if (input === null) return reply;
+    return answer(
+      reply,
+      await withBudget(d.operator.skip(request.operator, input.plate, input.side), budgetMs),
+    );
+  });
+  app.post('/admin/queue/call-next', async (request, reply) => {
+    const input = body(callNextBody, request.body, reply);
+    if (input === null) return reply;
+    return answer(
+      reply,
+      await withBudget(d.operator.callNext(request.operator, input.force), budgetMs),
+    );
   });
   app.post('/admin/led', async (request, reply) => {
     const input = body(ledBody, request.body, reply);

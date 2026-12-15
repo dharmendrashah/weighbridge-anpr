@@ -12,7 +12,7 @@ Diagram: draw.io page 6 (sequence).
 ## 1. Conventions
 
 - JSON in, JSON out, UTF-8.
-- Default `http.port` is `8080` (see [06](06-configuration.md)).
+- Default `http.port` is `8000` (see [06](06-configuration.md)).
 - Errors use `{ "error": "<code>" }`. The code is short and stable. No stack
   traces, no internal reasons. This holds for **every** error, including
   Fastify's own (see "Fastify rules" below).
@@ -60,7 +60,24 @@ Responses:
 | `500`  | `{ "error": "internal" }`        | Unexpected bug.                                                                                                                                                                 | Retry later.                                |
 | `503`  | `{ "error": "shutting_down" }`   | Process is stopping.                                                                                                                                                            | Retry later.                                |
 
-`409` is deliberately vague (D2). The real reason ([03 §1](03-cycle-flow.md)
+With `queue.enabled` the `409` and `503` carry a `reason` and, for a plate in the
+waiting list, its `position` (1 is first in line):
+
+```json
+{ "error": "not_available", "reason": "bridge_busy", "position": 1 }
+```
+
+Reasons: `waiting_turn` (someone is ahead), `bridge_busy`, `handover` (the last truck is
+still driving off), `side_change`, `middle_high`, `exit_end_high`, `held`, `relay_unsafe`,
+`skipped` (an operator skipped the plate, it is refused for `queue.skipBlockS`), and
+`sensors_unknown`. `queue_full` and `sensors_unreadable` come as **`503`**, never `429`.
+The camera retries on both `409` and `503` every 2 s. With the flag off the body stays
+`{ "error": "not_available" }`, as above.
+
+With the flag on a repeat of a plate that already has a cycle gets the same `202` and
+`cycleId`, so a lost reply is harmless.
+
+`409` is deliberately vague (D2) when the flag is off. The real reason ([03 §1](03-cycle-flow.md)
 `RejectReason`) goes to the controller log only.
 
 ### ANPR contract (what ANPR must do; not enforced here)

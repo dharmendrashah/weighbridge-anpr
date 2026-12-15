@@ -1,7 +1,7 @@
 import { Box, Text, useApp, useInput } from 'ink';
 import { useEffect, useState } from 'react';
 import type { AdminCycleRecord, AdminSide, AdminStatus } from '../admin-contract/index.js';
-import { ACTION_KEYS, HELP, READ_KEYS } from './actions/keys.js';
+import { ACTION_KEYS, HELP, READ_KEYS, skipTarget } from './actions/keys.js';
 import { Confirm, Overlay, PickSide, TextPrompt, YesNo } from './actions/dialogs.js';
 import { ApiError, Disconnected, type AdminApi } from './api-client.js';
 import { mmss } from './format.js';
@@ -54,6 +54,9 @@ const MESSAGES: Record<string, string> = {
   no_active_cycle: 'there is no active cycle',
   not_allowed_in_state: 'not allowed in this cycle state',
   admitting: 'the cycle is still admitting, try again in a moment',
+  stale_entry: 'that plate is no longer in the list, look again',
+  no_waiting: 'nobody is waiting',
+  middle_high: 'S2 reads HIGH: a truck may be on the platform',
   shutting_down: 'the controller is shutting down',
   invalid_request: 'the controller refused the request',
   version_mismatch: 'this TUI and the controller have different versions',
@@ -177,6 +180,39 @@ export function App({ api, readonly, size, pollMs }: AppProps) {
           true,
         );
         return;
+      case 'o': {
+        const target = snapshot === null ? null : skipTarget(snapshot);
+        if (target === null) return;
+        ask({
+          title: `Skip ${target.plate} (${target.side}): stop it and refuse it for a minute`,
+          label: 'Skip',
+          run: async () => {
+            await api.skip(target.plate, target.side);
+            return 'done';
+          },
+        });
+        return;
+      }
+      case 'n': {
+        const next = snapshot?.queue?.waiting[0];
+        if (next === undefined) return;
+        const middleHigh = snapshot?.sensors.values.S2 === 'high';
+        ask(
+          {
+            title: middleHigh
+              ? `S2 is HIGH: a truck may be on the platform. Call ${next.plate} anyway? Type ${FORCE_WORD}`
+              : `Call ${next.plate} (${next.side}) now, without waiting`,
+            label: 'Call next',
+            danger: middleHigh,
+            run: async () => {
+              await api.callNext(middleHigh);
+              return `${next.plate} called`;
+            },
+          },
+          middleHigh,
+        );
+        return;
+      }
       case 'e':
         ask({
           title: 'EMERGENCY: hold admissions, reset the cycle, open BOTH barriers',

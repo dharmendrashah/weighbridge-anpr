@@ -19,6 +19,21 @@ export interface PublicServerDeps {
   readonly metrics?: { http(route: string, status: number): void };
 }
 
+/** Reasons only ordered waiting gives (15 R2): they come with a `reason` in the body. */
+const QUEUE_REASONS = new Set<string>([
+  'waiting_turn',
+  'bridge_busy',
+  'handover',
+  'side_change',
+  'middle_high',
+  'exit_end_high',
+  'skipped',
+  'queue_full',
+  'sensors_unreadable',
+]);
+/** The camera keeps retrying on 503 as well as on 409. */
+const UNAVAILABLE_REASONS = new Set<string>(['queue_full', 'sensors_unreadable']);
+
 function sameToken(given: string, expected: string): boolean {
   const a = Buffer.from(given);
   const b = Buffer.from(expected);
@@ -80,8 +95,16 @@ export function createPublicServer(d: PublicServerDeps): FastifyInstance {
     switch (result.status) {
       case 'accepted':
         return reply.code(202).send({ cycleId: result.cycleId });
-      case 'rejected':
-        return reply.code(409).send({ error: 'not_available' });
+      case 'rejected': {
+        const queued = result.position !== undefined || QUEUE_REASONS.has(result.reason);
+        if (!queued) return reply.code(409).send({ error: 'not_available' });
+        const status = UNAVAILABLE_REASONS.has(result.reason) ? 503 : 409;
+        return reply.code(status).send({
+          error: 'not_available',
+          reason: result.reason,
+          ...(result.position !== undefined && { position: result.position }),
+        });
+      }
       case 'shutting_down':
         return reply.code(503).send({ error: 'shutting_down' });
     }

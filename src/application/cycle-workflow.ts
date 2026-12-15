@@ -1,5 +1,5 @@
 import { type AbortReason, type Cycle, type CycleOutcome, type Phase } from '../domain/cycle.js';
-import { opposite } from '../domain/side.js';
+import { exitEndIndex, opposite } from '../domain/side.js';
 import { StableCondition } from '../domain/stable-condition.js';
 import type { AudioPlayer } from './ports/audio-player.js';
 import type { BarrierController } from './ports/barrier-controller.js';
@@ -38,6 +38,8 @@ export class CycleWorkflow {
       vehicleNumber: cycle.number.display,
       side: cycle.side,
     });
+    // With ordered waiting the cycle ends at the pass and the coordinator watches the handover.
+    const tail: Step[] = this.d.config.queue === null ? [(c, l) => this.awaitClear(c, l)] : [];
     const steps: Step[] =
       cycle.kind === 'full'
         ? [
@@ -46,9 +48,9 @@ export class CycleWorkflow {
             (c, l) => this.sendToKiosk(c, l),
             (c, l) => this.awaitWeighment(c, l),
             (c, l) => this.openExit(c, l),
-            (c, l) => this.awaitClear(c, l),
+            ...tail,
           ]
-        : [(c, l) => this.openExit(c, l), (c, l) => this.awaitClear(c, l)];
+        : [(c, l) => this.openExit(c, l), ...tail];
     try {
       for (const step of steps) {
         const reason = await step(cycle, log);
@@ -143,7 +145,8 @@ export class CycleWorkflow {
       if (this.now() >= cycle.deadline.atMs) return 'position_timeout';
       const snap = await this.d.sensors.read();
       const t = this.now();
-      positioned.feed(snap.middle === 'high', t);
+      if (cycle.awaitingFreshRise && snap.middle !== 'high') cycle.awaitingFreshRise = false;
+      positioned.feed(snap.middle === 'high' && !cycle.awaitingFreshRise, t);
       if (positioned.isStable()) {
         this.mark(cycle, 'position', startedAt);
         log.info('positioned', { waitedMs: t - startedAt });
@@ -207,6 +210,14 @@ export class CycleWorkflow {
       }
       if (cycle.deadline !== null && this.now() >= cycle.deadline.atMs) return 'weighment_timeout';
       const snap = await this.d.sensors.read();
+      if (
+        this.d.config.queue !== null &&
+        !cycle.exitEndRose &&
+        snap.ends[exitEndIndex(cycle.side)] === 'high'
+      ) {
+        cycle.exitEndRose = true;
+        log.warn('check_weight', { why: 'the exit end rose while the truck was being weighed' });
+      }
       gone.feed(allLow(snap), this.now());
       if (cycle.weighment.outcome === null && gone.isStable()) return 'vehicle_left';
       await this.poll(cycle);

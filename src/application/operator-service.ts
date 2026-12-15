@@ -5,7 +5,7 @@ import type { BarrierController, BarrierResult } from './ports/barrier-controlle
 import type { LedDisplay } from './ports/led-display.js';
 import type { Logger } from './ports/logger.js';
 
-export const MAX_LED_TEXT = 30;
+export const MAX_LED_TEXT = 20;
 
 export interface GuardSelection {
   readonly cooldown: boolean;
@@ -62,6 +62,18 @@ export class OperatorService {
   async resetCycle(operator: string, cycleId: string): Promise<OperatorResult> {
     const result = await this.d.coordinator.resetCycle(cycleId);
     this.log('reset_cycle', operator, {}, result, cycleId);
+    return result;
+  }
+
+  async skip(operator: string, plate: string, side: Side): Promise<OperatorResult> {
+    const result = await this.d.coordinator.skipPlate(plate, side);
+    this.log('skip', operator, { plate, side }, result);
+    return result;
+  }
+
+  async callNext(operator: string, force: boolean): Promise<OperatorResult> {
+    const result = await this.d.coordinator.callNext(force);
+    this.log('call_next', operator, { force }, result);
     return result;
   }
 

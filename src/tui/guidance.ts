@@ -71,6 +71,13 @@ export const REJECT_TEXT: Record<string, string> = {
   pad_occupied: 'a sensor still reads a vehicle on the platform',
   sensors_unknown: 'the sensors cannot be read',
   held: 'admissions are on hold',
+  bridge_busy: 'the bridge is still in use',
+  handover: 'the last truck is still driving off',
+  side_change: 'the last truck must clear before one from the other side',
+  middle_high: 'S2 reads a vehicle on the platform',
+  exit_end_high: 'a truck is on the exit end',
+  sensors_unreadable: 'the sensors cannot be read',
+  waiting_turn: 'another truck is first in line',
 };
 
 export const abortText = (reason: string): string => ABORT_TEXT[reason] ?? reason;
@@ -119,6 +126,30 @@ export function attention(status: AdminStatus, problem: string | null): Note[] {
   }
   if (status.mode === 'HELD')
     add('warn', 'Admissions are on HOLD: the ANPR is refused. Press H to resume.');
+
+  const queue = status.queue;
+  if (queue !== null) {
+    if (queue.alerts.includes('bridge_not_clearing')) {
+      add(
+        'error',
+        'The bridge is not clearing: the last truck has not left. Look at the platform.',
+      );
+    }
+    if (queue.alerts.includes('check_weight')) {
+      add('warn', 'CHECK THE WEIGHT: the truck left the bridge before the weighment was in.');
+    }
+    if (queue.stalled !== null) {
+      add(
+        'error',
+        `The line is stuck (${REJECT_TEXT[queue.stalled.cause] ?? queue.stalled.cause}). Press N to call the first truck or O to skip it.`,
+      );
+    } else if (queue.waiting.length > 0 && queue.blocked !== null && status.cycle === null) {
+      add(
+        'info',
+        `${queue.waiting[0]?.plate ?? 'The first truck'} is waiting: ${REJECT_TEXT[queue.blocked.reason] ?? queue.blocked.reason}.`,
+      );
+    }
+  }
 
   const platform = platformOf(status);
   if (status.cycle === null && status.adam.online) {

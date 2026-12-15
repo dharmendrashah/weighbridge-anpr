@@ -17,6 +17,12 @@ export function GuardsPane({ status }: { status: AdminStatus | null }) {
       <Text bold>GUARDS</Text>
       <Text>cooldown {Math.ceil(guards.cooldownRemainingMs / 1000)}s</Text>
       <Text>recent: {recent === '' ? 'none' : recent}</Text>
+      {status.queue !== null && (
+        <Text>
+          waiting: {status.queue.waiting.length}
+          {status.queue.waiting[0] ? ` (next ${status.queue.waiting[0].plate})` : ''}
+        </Text>
+      )}
       <Text>
         late-pass:{' '}
         {guards.lateWindow

@@ -29,6 +29,16 @@ wb-controller uninstall [--purge]
 
 Details: [`.docs/08-docker-deployment.md`](.docs/08-docker-deployment.md).
 
+## Ordered waiting (0.6.0, off by default)
+
+`queue.enabled: true` lets the camera's own 2 s retries form the line: the first plate to
+retry goes first, the rest get `409` with a `reason` and `position`, and the next truck is
+let in once the last one has driven off the bridge (`cycle.handoverS`). The bridge is
+bidirectional, so `sensors.ends` must list the LEFT end first, then the RIGHT. The TUI gets
+**O** (skip) and **N** (call next). Deploy the image first, then add the keys (the config is
+strict); see [`.docs/06-configuration.md`](.docs/06-configuration.md) and
+[`.docs/15-execution-plan.md`](.docs/15-execution-plan.md). The default `http.port` is 8000.
+
 ## Release
 
 ```sh

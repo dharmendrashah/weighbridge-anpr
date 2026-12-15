@@ -192,6 +192,99 @@ describe('actions', () => {
     expect(api.calls).toEqual([['emergency']]);
   });
 
+  describe('ordered waiting', () => {
+    interface Q {
+      waiting: { plate: string; side: 'LEFT' | 'RIGHT'; position: number; waitingS: number }[];
+      blocked: { reason: string } | null;
+      stalled: { cause: string } | null;
+      alerts: string[];
+    }
+    const waiting = (blocked: string | null = 'bridge_busy'): Q => ({
+      waiting: [
+        { plate: 'MH12ZZ9999', side: 'RIGHT', position: 1, waitingS: 12 },
+        { plate: 'MH14YY0000', side: 'LEFT', position: 2, waitingS: 4 },
+      ],
+      blocked: blocked === null ? null : { reason: blocked },
+      stalled: null,
+      alerts: [],
+    });
+    const idleWith = (queue: Q, s2: 'low' | 'high' = 'low') => {
+      const api = new FakeApi();
+      api.status_ = {
+        ...STATUS,
+        cycle: null,
+        queue,
+        sensors: { ...STATUS.sensors, values: { S1: 'low', S2: s2, S3: 'low' } },
+      };
+      return api;
+    };
+
+    it('shows who is waiting and why', async () => {
+      const { seen } = mount(idleWith(waiting()));
+      await seen('waiting: 2 (next MH12ZZ9999)');
+      await seen('MH12ZZ9999 is waiting: the bridge is still in use');
+    });
+
+    it('Call next is one confirmed call', async () => {
+      const { api, press, seen } = mount(idleWith(waiting()));
+      await seen('waiting: 2');
+      await press('n');
+      await seen('Call MH12ZZ9999 (RIGHT) now');
+      await press('y');
+      await seen('Call next: MH12ZZ9999 called');
+      expect(api.calls).toEqual([['callNext', false]]);
+    });
+
+    it('Call next with S2 high needs the typed word FORCE', async () => {
+      const { api, press, seen } = mount(idleWith(waiting(), 'high'));
+      await seen('waiting: 2');
+      await press('n');
+      await seen('Type FORCE');
+      await press('FORCE\r');
+      await seen('Call next');
+      expect(api.calls).toEqual([['callNext', true]]);
+    });
+
+    it('Skip names the plate being served, else the first in line', async () => {
+      const { api, press, seen } = mount(idleWith(waiting()));
+      await seen('waiting: 2');
+      await press('o');
+      await seen('Skip MH12ZZ9999 (RIGHT)');
+      await press('y');
+      await seen('Skip: done');
+      expect(api.calls).toEqual([['skip', 'MH12ZZ9999', 'RIGHT']]);
+
+      const served = mount(new FakeApi());
+      await served.seen('WB-01');
+      served.api.status_ = { ...STATUS, queue: waiting() };
+      await served.seen('waiting: 2');
+      await served.press('o');
+      await served.seen(`Skip ${STATUS.cycle!.number}`);
+    });
+
+    it('Call next and Skip are greyed with nobody waiting, and without the queue', async () => {
+      const { api, press, seen } = mount();
+      await seen('WB-01');
+      await press('n');
+      await seen('call next: not available now');
+      await press('o');
+      await seen('skip: not available now');
+      expect(api.calls).toEqual([]);
+    });
+
+    it('warns about a stuck line and a weight to check', async () => {
+      const api = idleWith({
+        ...waiting('exit_end_high'),
+        stalled: { cause: 'exit_end_high' },
+        alerts: ['check_weight', 'bridge_not_clearing'],
+      });
+      const { seen } = mount(api);
+      await seen('The line is stuck (a truck is on the exit end)');
+      await seen('CHECK THE WEIGHT');
+      await seen('The bridge is not clearing');
+    });
+  });
+
   it('hold toggles by the mode on screen', async () => {
     const api = new FakeApi();
     const { press, seen } = mount(api);

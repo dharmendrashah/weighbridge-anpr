@@ -15,7 +15,7 @@ const ledUnit = z.strictObject({
 
 const httpSchema = z.strictObject({
   host: z.string().min(1).default('0.0.0.0'),
-  port: z.number().int().min(1).max(65535).default(8080),
+  port: z.number().int().min(1).max(65535).default(8000),
   vehiclePassAllowFrom: z.array(z.string().refine((v) => isIP(v) !== 0, 'not an IP address')),
 });
 
@@ -75,6 +75,21 @@ const cycleSchema = z.strictObject({
   recentVehicleWindowS: nonNegInt.default(300),
   lateCallbackWindowS: nonNegInt.default(900),
   placeholderNumbers: z.array(z.string()).default(['0']),
+  /** Used only when `queue.enabled` is true; `handoverS` then replaces `cooldownAfterReleaseS`. */
+  handoverS: nonNegInt.default(15),
+  handoverMaxS: posInt.default(120),
+  sideChangeGapS: nonNegInt.default(10),
+  attentionS: nonNegInt.default(60),
+  weightCheckS: nonNegInt.default(30),
+});
+
+/** Ordered waiting (15 R2). Off by default: the old one-truck-at-a-time answers stay. */
+const queueSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  ttlS: z.number().int().min(6).default(10),
+  max: posInt.default(20),
+  skipBlockS: nonNegInt.default(60),
+  stallS: z.number().int().min(60).default(300),
 });
 
 const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be HH:MM');
@@ -124,6 +139,7 @@ export const configSchema = z
     audio: audioSchema.prefault({}),
     kiosk: kioskSchema,
     cycle: cycleSchema.prefault({}),
+    queue: queueSchema.prefault({}),
     watchman: watchmanSchema.prefault({}),
   })
   .superRefine((c, ctx) => {
@@ -159,6 +175,13 @@ export const configSchema = z
     }
     if (c.cycle.clearStableMs >= c.cycle.clearTimeoutS * 1000) {
       issue(['cycle', 'clearStableMs'], 'must be below cycle.clearTimeoutS');
+    }
+
+    if (c.cycle.handoverS >= c.cycle.handoverMaxS) {
+      issue(['cycle', 'handoverS'], 'must be below cycle.handoverMaxS');
+    }
+    if (c.queue.enabled && c.sensors.ends.length !== 2) {
+      issue(['queue', 'enabled'], 'needs sensors.ends of exactly two entries (LEFT, RIGHT)');
     }
 
     if (c.led.enabled) {

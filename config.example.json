@@ -1,7 +1,7 @@
 {
   "weighbridgeId": "WB-01",
   "logLevel": "info",
-  "http": { "host": "0.0.0.0", "port": 8080, "vehiclePassAllowFrom": ["172.19.22.25"] },
+  "http": { "host": "0.0.0.0", "port": 8000, "vehiclePassAllowFrom": ["172.19.22.25"] },
   "auth": { "anprToken": "change-me" },
   "adam": {
     "host": "172.19.22.7",

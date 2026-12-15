@@ -61,6 +61,25 @@ describe('config', () => {
     fails((c) => (c.sensors!.faultAfterS = -1), 'sensors.faultAfterS');
   });
 
+  it('the queue is off by default and its keys have in-code defaults', () => {
+    const c = load();
+    expect(c.queue).toEqual({ enabled: false, ttlS: 10, max: 20, skipBlockS: 60, stallS: 300 });
+    expect(c.cycle).toMatchObject({ handoverS: 15, handoverMaxS: 120, sideChangeGapS: 10 });
+    expect(load((x) => delete x.queue).queue.enabled).toBe(false);
+  });
+
+  it('queue and handover rules', () => {
+    fails((c) => (c.queue = { ttlS: 5 }), 'queue.ttlS');
+    fails((c) => (c.queue = { max: 0 }), 'queue.max');
+    fails((c) => (c.queue = { stallS: 30 }), 'queue.stallS');
+    fails((c) => (c.cycle!.handoverS = 120), 'cycle.handoverS');
+    expect(load((c) => (c.queue = { enabled: true })).queue.enabled).toBe(true);
+    fails((c) => {
+      c.queue = { enabled: true };
+      c.sensors!.ends = [2];
+    }, 'queue.enabled');
+  });
+
   it('an explicit empty ends list is allowed', () => {
     expect(load((c) => (c.sensors!.ends = [])).sensors.ends).toEqual([]);
   });

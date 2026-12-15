@@ -27,6 +27,7 @@ export const STATUS: AdminStatus = {
     operatorRequest: null,
   },
   watchman: [],
+  queue: null,
   guards: {
     cooldownRemainingMs: 0,
     recent: [{ number: 'MH12CD5678', remainingMs: 252000 }],
@@ -149,6 +150,12 @@ export class FakeApi implements AdminApi {
   }
   resetGuards(g: { cooldown: boolean; recent: boolean; lateWindow: boolean }) {
     return this.act(['guards', g], undefined);
+  }
+  skip(plate: string, side: 'LEFT' | 'RIGHT') {
+    return this.act(['skip', plate, side], undefined);
+  }
+  callNext(force: boolean) {
+    return this.act(['callNext', force], undefined);
   }
   led(side: 'LEFT' | 'RIGHT', text: string) {
     return this.act(['led', side, text], undefined);

@@ -3,6 +3,7 @@ import pino from 'pino';
 import { ADMIN_SOCKET_PATH } from './admin-contract/index.js';
 import { ArrivalLog } from './application/arrival-log.js';
 import { CycleCoordinator } from './application/cycle-coordinator.js';
+import type { CycleConfig } from './application/cycle-config.js';
 import { CycleWorkflow } from './application/cycle-workflow.js';
 import { DeviceProbe, type ProbeTarget } from './application/device-probe.js';
 import { IdleMonitor } from './application/idle-monitor.js';
@@ -131,7 +132,19 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     kiosk: new MeteredKiosk(kiosk, metrics, clock),
   };
 
-  const cycleConfig = {
+  const cycleConfig: CycleConfig = {
+    queue: config.queue.enabled
+      ? {
+          ttlS: config.queue.ttlS,
+          max: config.queue.max,
+          skipBlockS: config.queue.skipBlockS,
+          stallS: config.queue.stallS,
+          handoverS: config.cycle.handoverS,
+          handoverMaxS: config.cycle.handoverMaxS,
+          sideChangeGapS: config.cycle.sideChangeGapS,
+          weightCheckS: config.cycle.weightCheckS,
+        }
+      : null,
     pollIntervalMs: config.sensors.pollIntervalMs,
     positionStableMs: config.cycle.positionStableMs,
     positionTimeoutS: config.cycle.positionTimeoutS,

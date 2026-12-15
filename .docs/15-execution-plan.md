@@ -50,14 +50,14 @@ relay guard is in 03 §5 and 02 §3.
 
 ## 2. Release plan
 
-| Rel. | Version | Name                         | Default behaviour change             | Flag                            |
-| ---- | ------- | ---------------------------- | ------------------------------------ | ------------------------------- |
-| R0   | 0.4.7   | Sensor quarantine            | none (default off), owner enables it | `sensors.faultAfterS` (0 = off) |
-| W    | 0.4.8   | Watchman (16)                | new panel and command, no behaviour  | `watchman.enabled`              |
-| R1   | 0.5.0   | Observe and prepare          | LED text cut at 20 (was 30)          | none                            |
-| R2   | 0.6.0   | Handover and ordered waiting | none until the flag is on            | `queue.enabled`                 |
-| R3   | 0.7.0   | Driver outputs               | none until the flag is on            | `queue.enabled`                 |
-| R4   | n/a     | Commissioning, then booms on | by the owner, per site               | config only                     |
+| Rel. | Version | Name                         | Default behaviour change                             | Flag                            |
+| ---- | ------- | ---------------------------- | ---------------------------------------------------- | ------------------------------- |
+| R0   | 0.4.7   | Sensor quarantine            | none (default off), owner enables it                 | `sensors.faultAfterS` (0 = off) |
+| W    | 0.4.8   | Watchman (16)                | new panel and command, no behaviour                  | `watchman.enabled`              |
+| R1   | 0.5.0   | Observe and prepare          | LED text cut at 20 (was 30)                          | none                            |
+| R2   | 0.6.0   | Handover and ordered waiting | none until the flag is on (default `http.port` 8000) | `queue.enabled`                 |
+| R3   | 0.7.0   | Driver outputs               | none until the flag is on                            | `queue.enabled`                 |
+| R4   | n/a     | Commissioning, then booms on | by the owner, per site                               | config only                     |
 
 Order of work: **site checks of §6 now (no code), R0, W, R1, then a gate, then R2,
 R3.** R2 and R3 share one flag. One flag means one rollback.
@@ -146,6 +146,16 @@ with their defaults). Count the week's retry gaps with
 | Done when | A week of `handoverMs` p50 and p95 per site and the shadow log are available.                                                                                                                                                                                  |
 
 ### R2. Handover and ordered waiting (0.6.0), `queue.enabled`
+
+**Built as 0.6.0:** `bridge-gate.ts` (`bridgeFree`), `waiting-list.ts`, `leaving.ts`,
+`queue-state.ts` (the list, the `Leaving` poller, alerts, stall); the coordinator's
+`decideQueued`, `callNext`, `skipPlate`; `queue` in the admin status; admin routes
+`/admin/queue/skip` and `/admin/queue/call-next`; TUI keys `O` and `N`; the 409 `reason`
+and `position`; config `queue.*` and `cycle.handoverS`, `handoverMaxS`, `sideChangeGapS`,
+`attentionS`, `weightCheckS`. With the flag on the cycle ends at the pass (no
+`awaitClear`) and the coordinator watches the handover. `hasActiveCycle()` stays true
+while the bridge is being left, so the idle monitor and the device probe stay quiet.
+Not built: the audible `attentionS` alert (R3). The 8000 default `http.port` landed with it.
 
 **The camera's behaviour (ANPR owner, 2026-12-16):** plate sent **once**, no repeat
 after a `202`. On `409` or `503`: retry every 2 s **while the vehicle is at the gate**,

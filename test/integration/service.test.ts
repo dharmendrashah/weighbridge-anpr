@@ -175,6 +175,44 @@ describe('the whole service over real sockets', () => {
     ).toBe(400);
   });
 
+  it('ordered waiting: the next truck gets a reason, then its turn once the bridge is left', async () => {
+    site = await startSite({
+      queue: { enabled: true },
+      cycle: {
+        positionStableMs: 100,
+        clearStableMs: 100,
+        admissionClearMs: 100,
+        handoverS: 1,
+        handoverMaxS: 5,
+        sideChangeGapS: 0,
+      },
+    });
+    expect((await postVehicle('A1')).status).toBe(202);
+    platform(true);
+    await until(() => site.kiosk.seen.length === 1, 3000, 'kiosk push');
+    const waiting = await postVehicle('B2');
+    expect([waiting.status, await waiting.json()]).toEqual([
+      409,
+      { error: 'not_available', reason: 'bridge_busy', position: 1 },
+    ]);
+    expect((await callback('vehicle pass', 'A1')).status).toBe(200);
+    await until(() => !site.service.coordinator.hasRunningCycle(), 3000, 'pass');
+    platform(false);
+
+    let status = 0;
+    await until(
+      () => {
+        void postVehicle('B2').then((r) => (status = r.status));
+        return status === 202;
+      },
+      5000,
+      'B2 admitted after the handover',
+    );
+    const view = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
+    expect(view.cycle?.number).toBe('B2');
+    expect(view.queue?.waiting).toEqual([]);
+  });
+
   it('graceful stop: refuses POSTs, writes OFF to both coils, removes the socket', async () => {
     site = await startSite();
     await postVehicle('A1');

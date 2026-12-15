@@ -13,6 +13,16 @@ const FORCE_STATES = ['AWAITING_POSITION', 'SENDING_TO_KIOSK', 'AWAITING_WEIGHME
 
 const always = (): boolean => true;
 
+/** The plate Skip acts on: the one being served, else the first in line. */
+export function skipTarget(s: AdminStatus): { plate: string; side: 'LEFT' | 'RIGHT' } | null {
+  if (s.queue === null) return null;
+  if (s.cycle !== null) {
+    return s.cycle.state === 'ADMITTING' ? null : { plate: s.cycle.number, side: s.cycle.side };
+  }
+  const head = s.queue.waiting[0];
+  return head === undefined ? null : { plate: head.plate, side: head.side };
+}
+
 export const ACTION_KEYS: readonly KeyDef[] = [
   { key: 'l', label: 'open L', mutating: true, allowed: always },
   { key: 'r', label: 'open R', mutating: true, allowed: always },
@@ -28,6 +38,13 @@ export const ACTION_KEYS: readonly KeyDef[] = [
     label: 'force finish',
     mutating: true,
     allowed: (s) => s.cycle !== null && FORCE_STATES.includes(s.cycle.state),
+  },
+  { key: 'o', label: 'skip', mutating: true, allowed: (s) => skipTarget(s) !== null },
+  {
+    key: 'n',
+    label: 'call next',
+    mutating: true,
+    allowed: (s) => s.cycle === null && (s.queue?.waiting.length ?? 0) > 0,
   },
   { key: 'e', label: 'EMERGENCY', mutating: true, allowed: always },
   { key: 'h', label: 'hold', mutating: true, allowed: always },
@@ -50,6 +67,8 @@ export const HELP: readonly string[] = [
   'B       open both barriers',
   'X       reset the active cycle (never moves a barrier)',
   'F       force finish: truck leaves unweighed (type FORCE)',
+  'O       skip the truck being served, or the first in line (refused for a minute)',
+  'N       call the first in line now, past the waits (type FORCE if S2 is high)',
   'E       EMERGENCY: hold admissions, reset the cycle, open both barriers',
   'H       hold / resume admissions',
   'K       force both relays OFF',

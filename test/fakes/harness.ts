@@ -1,5 +1,5 @@
 import { CycleCoordinator, type SubmitResult } from '../../src/application/cycle-coordinator.js';
-import type { CycleConfig } from '../../src/application/cycle-config.js';
+import type { CycleConfig, QueueConfig } from '../../src/application/cycle-config.js';
 import { CycleWorkflow } from '../../src/application/cycle-workflow.js';
 import {
   MeteredAudio,
@@ -31,6 +31,7 @@ import {
 import { FakeClock } from './fake-clock.js';
 
 export const testCycleConfig: CycleConfig = {
+  queue: null,
   pollIntervalMs: 100,
   positionStableMs: 5000,
   positionTimeoutS: 180,
@@ -44,6 +45,17 @@ export const testCycleConfig: CycleConfig = {
   placeholderKeys: ['0'],
   kioskRetryAttempts: 3,
   kioskRetryBackoffMs: 1000,
+};
+
+export const testQueueConfig: QueueConfig = {
+  ttlS: 10,
+  max: 20,
+  skipBlockS: 60,
+  stallS: 300,
+  handoverS: 15,
+  handoverMaxS: 120,
+  sideChangeGapS: 10,
+  weightCheckS: 30,
 };
 
 export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS = 0) {

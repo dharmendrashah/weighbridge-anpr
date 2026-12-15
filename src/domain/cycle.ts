@@ -39,6 +39,16 @@ export const REJECT_REASONS = [
   'pad_occupied',
   'sensors_unknown',
   'held',
+  // Ordered waiting (queue.enabled): why the plate is not given a 202 yet.
+  'waiting_turn',
+  'bridge_busy',
+  'handover',
+  'side_change',
+  'middle_high',
+  'exit_end_high',
+  'skipped',
+  'queue_full',
+  'sensors_unreadable',
 ] as const;
 export type RejectReason = (typeof REJECT_REASONS)[number];
 
@@ -90,6 +100,10 @@ export class Cycle {
   pushStartedAtMs: number | null = null;
   kioskAttempt = 0;
   forced = false;
+  /** Called while the middle sensor was high: positioned counts only after it has read not-high once. */
+  awaitingFreshRise = false;
+  /** The exit end read high while the truck was being weighed. */
+  exitEndRose = false;
   faulted = false;
   operatorRequest: OperatorRequest | null = null;
   deadline: { kind: DeadlineKind; atMs: number } | null = null;

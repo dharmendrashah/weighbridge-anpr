@@ -73,7 +73,7 @@ main() {
   [ -f "$UNIT_DIR/wb-controller-update.timer" ] || first_update_timer=1
   install_files "$home" "$tmp"
   if [ -n "$fresh" ]; then
-    printf 'WB_REPO=%s\nWB_IMAGE=%s\nWB_VERSION=%s\nWB_PREVIOUS=\nWB_HTTP_PORT=8080\n' \
+    printf 'WB_REPO=%s\nWB_IMAGE=%s\nWB_VERSION=%s\nWB_PREVIOUS=\nWB_HTTP_PORT=8000\n' \
       "$repo" "$image" "$version" >"$home/.env"
   fi
   install_config "$home" "$tmp"
