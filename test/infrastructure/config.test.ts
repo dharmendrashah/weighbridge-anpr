@@ -53,6 +53,14 @@ describe('config', () => {
     fails((c) => delete c.http!.vehiclePassAllowFrom, 'vehiclePassAllowFrom');
   });
 
+  it('sensors.faultAfterS is off by default and must be 0 or at least 60', () => {
+    expect(load().sensors.faultAfterS).toBe(0);
+    expect(load((c) => delete c.sensors!.faultAfterS).sensors.faultAfterS).toBe(0);
+    expect(load((c) => (c.sensors!.faultAfterS = 900)).sensors.faultAfterS).toBe(900);
+    fails((c) => (c.sensors!.faultAfterS = 30), 'sensors.faultAfterS');
+    fails((c) => (c.sensors!.faultAfterS = -1), 'sensors.faultAfterS');
+  });
+
   it('an explicit empty ends list is allowed', () => {
     expect(load((c) => (c.sensors!.ends = [])).sensors.ends).toEqual([]);
   });

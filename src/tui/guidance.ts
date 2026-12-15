@@ -98,6 +98,18 @@ export function attention(status: AdminStatus, problem: string | null): Note[] {
       `A barrier relay may still be ON (${status.adam.pendingOff.join(', ')}). New trucks are refused. Press K to force it OFF.`,
     );
   }
+  for (const sensor of status.sensors.faulty) {
+    add(
+      'error',
+      `${sensor} is being IGNORED: it stayed HIGH with no truck. Booms must stay OFF. Repair the sensor.`,
+    );
+  }
+  for (const s of status.sensors.suspect) {
+    add(
+      'warn',
+      `${s.sensor} has read HIGH for ${age(s.highForS * 1000)} with no truck: check or clean it.`,
+    );
+  }
   if (status.mode === 'HELD')
     add('warn', 'Admissions are on HOLD: the ANPR is refused. Press H to resume.');
 

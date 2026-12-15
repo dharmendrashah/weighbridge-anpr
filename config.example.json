@@ -12,7 +12,13 @@
     "retryBackoffMs": 200
   },
   "barrier": { "leftCoil": 16, "rightCoil": 17, "pulseMs": 2000 },
-  "sensors": { "middle": 1, "ends": [2, 0], "pollIntervalMs": 100, "idlePollIntervalMs": 5000 },
+  "sensors": {
+    "middle": 1,
+    "ends": [2, 0],
+    "pollIntervalMs": 100,
+    "idlePollIntervalMs": 5000,
+    "faultAfterS": 0
+  },
   "led": {
     "enabled": true,
     "timeoutMs": 3000,

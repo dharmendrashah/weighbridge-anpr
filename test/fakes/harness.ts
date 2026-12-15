@@ -9,6 +9,7 @@ import {
   MeteredSensors,
 } from '../../src/application/metered.js';
 import { Metrics } from '../../src/application/metrics.js';
+import { QuarantineSensors } from '../../src/application/quarantine-sensors.js';
 import { OperatorService } from '../../src/application/operator-service.js';
 import { StatusService } from '../../src/application/status-service.js';
 import { createAdminServer } from '../../src/infrastructure/admin/admin-server.js';
@@ -42,7 +43,7 @@ export const testCycleConfig: CycleConfig = {
   kioskRetryBackoffMs: 1000,
 };
 
-export function createHarness(overrides: Partial<CycleConfig> = {}) {
+export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS = 0) {
   const config = { ...testCycleConfig, ...overrides };
   const clock = new FakeClock();
   const sensors = new FakeSensors();
@@ -59,21 +60,32 @@ export function createHarness(overrides: Partial<CycleConfig> = {}) {
     audio: new MeteredAudio(audio, metrics, clock),
     kiosk: new MeteredKiosk(kiosk, metrics, clock),
   };
-  const workflow = new CycleWorkflow({ ...metered, clock, logger, config });
+  let hasRunningCycle = (): boolean => false;
+  const quarantine = new QuarantineSensors(metered.sensors, {
+    clock,
+    logger,
+    faultAfterS,
+    hasRunningCycle: () => hasRunningCycle(),
+    endCount: 2,
+  });
+  const guarded = { ...metered, sensors: quarantine };
+  const workflow = new CycleWorkflow({ ...guarded, clock, logger, config });
   const coordinator = new CycleCoordinator({
-    ...metered,
+    ...guarded,
     workflow,
     clock,
     logger,
     config,
     observer: metrics,
   });
+  hasRunningCycle = () => coordinator.hasRunningCycle();
   const operator = new OperatorService({ coordinator, ...metered, logger });
   const status = new StatusService({
     coordinator,
     barrier: metered.barrier,
     metrics,
     sensors: metered.sensors,
+    quarantine,
     clock,
     weighbridgeId: 'WB-TEST',
     version: '0.0.0-test',
@@ -97,6 +109,7 @@ export function createHarness(overrides: Partial<CycleConfig> = {}) {
     logger,
     metrics,
     workflow,
+    quarantine,
     coordinator,
     operator,
     status,

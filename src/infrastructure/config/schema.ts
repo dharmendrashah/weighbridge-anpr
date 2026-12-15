@@ -38,6 +38,7 @@ const sensorsSchema = z.strictObject({
   ends: z.array(address),
   pollIntervalMs: posInt.default(100),
   idlePollIntervalMs: posInt.default(5000),
+  faultAfterS: nonNegInt.default(0),
 });
 
 const ledSchema = z.strictObject({
@@ -99,6 +100,13 @@ export const configSchema = z
     }
     if (new Set(c.sensors.ends).size !== c.sensors.ends.length) {
       issue(['sensors', 'ends'], 'must not contain duplicates');
+    }
+    if (c.sensors.faultAfterS !== 0) {
+      if (c.sensors.faultAfterS < 60) {
+        issue(['sensors', 'faultAfterS'], 'must be 0 (off) or at least 60');
+      } else if (c.sensors.faultAfterS * 1000 < 3 * c.sensors.idlePollIntervalMs) {
+        issue(['sensors', 'faultAfterS'], 'must cover at least 3 x sensors.idlePollIntervalMs');
+      }
     }
     if (c.barrier.leftCoil === c.barrier.rightCoil) {
       issue(['barrier', 'rightCoil'], 'must differ from barrier.leftCoil');

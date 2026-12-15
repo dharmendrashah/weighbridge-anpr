@@ -44,6 +44,8 @@ const IDLE_OCCUPIED: AdminStatus = {
     readAgeMs: 100,
     values: { S1: 'low', S2: 'low', S3: 'high' },
     sinceChangeMs: { S1: 120000, S2: 120000, S3: 600000 },
+    faulty: [],
+    suspect: [],
   },
 };
 

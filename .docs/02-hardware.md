@@ -28,9 +28,9 @@ must be confirmed at the site before go-live
 `side` in the ANPR request is the side the vehicle **arrives from**.
 
 | Vehicle arrives from | Entry barrier | LED shown on | Speaker used | Exit barrier |
-|----------------------|---------------|--------------|--------------|--------------|
-| `LEFT`  | LEFT  | LEFT  | LEFT  | RIGHT |
-| `RIGHT` | RIGHT | RIGHT | RIGHT | LEFT  |
+| -------------------- | ------------- | ------------ | ------------ | ------------ |
+| `LEFT`               | LEFT          | LEFT         | LEFT         | RIGHT        |
+| `RIGHT`              | RIGHT         | RIGHT        | RIGHT        | LEFT         |
 
 This is one pure function, `opposite(side)`. Nothing else in the code needs
 to know about direction.
@@ -45,14 +45,14 @@ both are direction-independent. See
 One ADAM module serves the barriers and the sensors. One TCP connection from
 the controller, shared by every read and write, serialised by a mutex.
 
-| Signal | Type | Default address | Status |
-|--------|------|-----------------|--------|
-| Barrier LEFT open pulse | Coil (DO) | 16 | **ASSUMED** |
-| Barrier RIGHT open pulse | Coil (DO) | 17 | **ASSUMED** |
-| Sensor S1 | Discrete input (DI) | 2 | **ASSUMED** |
-| Sensor S2 (middle) | Discrete input (DI) | 1 | **ASSUMED** |
-| Sensor S3 | Discrete input (DI) | 0 | **ASSUMED** |
-| Host / port | — | `172.19.22.7:502` | **ASSUMED** |
+| Signal                   | Type                | Default address   | Status      |
+| ------------------------ | ------------------- | ----------------- | ----------- |
+| Barrier LEFT open pulse  | Coil (DO)           | 16                | **ASSUMED** |
+| Barrier RIGHT open pulse | Coil (DO)           | 17                | **ASSUMED** |
+| Sensor S1                | Discrete input (DI) | 2                 | **ASSUMED** |
+| Sensor S2 (middle)       | Discrete input (DI) | 1                 | **ASSUMED** |
+| Sensor S3                | Discrete input (DI) | 0                 | **ASSUMED** |
+| Host / port              | —                   | `172.19.22.7:502` | **ASSUMED** |
 
 Wire-level facts (so two implementers build the same thing):
 
@@ -81,7 +81,7 @@ Behaviour rules for the adapter:
    retry**, so a poll can never block for seconds.
 4. **Sensor reads never invent a value.** A failed read returns `unknown`,
    not `false`. The Python code returned `false` ("clear") on failure, which
-   fails *open*. We fail closed: `unknown` is never treated as clear.
+   fails _open_. We fail closed: `unknown` is never treated as clear.
 5. **Relay guard.** The adapter keeps `pendingOff` (both coils at boot). See
    [03 §5](03-cycle-flow.md). `isSafe()` is `pendingOff.isEmpty()`.
    `shutdown()` writes OFF to every coil with the shortest timeout.
@@ -125,30 +125,36 @@ close calls for the same reason.
   - Docker restarts the container (`restart: unless-stopped`);
   - a UPS on the controller host and the ADAM is recommended, so a power cut
     does not hit mid-pulse.
-  The worst outcome is a barrier held open until the controller is back. It is
-  a security problem, not a safety one.
+    The worst outcome is a barrier held open until the controller is back. It is
+    a security problem, not a safety one.
 
 ### Position sensors
 
-| Role | Sensor | Used for |
-|------|--------|----------|
-| **Middle** | S2 | "Positioned" (stable high), plus occupancy |
-| **Ends** | S1, S3 | Occupancy only (admission gate, clear check) |
+| Role       | Sensor | Used for                                     |
+| ---------- | ------ | -------------------------------------------- |
+| **Middle** | S2     | "Positioned" (stable high), plus occupancy   |
+| **Ends**   | S1, S3 | Occupancy only (admission gate, clear check) |
 
 `sensors.ends` is a required list. If an end sensor is damaged (S3 was at the
 reference site), remove it from the list. It is then ignored everywhere,
 and no code change is needed. `[]` means "S2 only". This replaces the Python
 project's separate "sensor 2 only" mode.
 
+**Stuck end sensor (0.4.7).** With `sensors.faultAfterS` set (for example `900`), an
+end sensor that stays high for that long with no running cycle is ignored until it
+reads low again (`sensor_quarantined`, `sensor_restored`). The config list is not
+edited. The middle sensor is never ignored. Keep the booms off while one is ignored:
+a real truck on that end can no longer be seen.
+
 S2 alone does not prove a long truck is fully on the platform
 ([07 §6](07-failure-modes.md)).
 
 ## 4. LED signs (telnet text, `!row1@row2`)
 
-| Side | Default IP | Status |
-|------|------------|--------|
-| LEFT | from `led.left.host` in `config.json` | Set per site, like the ANPR `config.json` |
-| RIGHT | from `led.right.host` in `config.json` | Same |
+| Side  | Default IP                             | Status                                    |
+| ----- | -------------------------------------- | ----------------------------------------- |
+| LEFT  | from `led.left.host` in `config.json`  | Set per site, like the ANPR `config.json` |
+| RIGHT | from `led.right.host` in `config.json` | Same                                      |
 
 No IP is hard-coded in the code. Each side carries its own `host` and `port`.
 The values in `config.example.json` are placeholders (port `80` is what the
@@ -209,17 +215,17 @@ packet, are not used and not carried over.
 
 ## 6. Kiosk (HTTP)
 
-| Direction | Call | Notes |
-|-----------|------|-------|
+| Direction          | Call                                                                                                       | Notes                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Controller → kiosk | `POST <kiosk.url>` body `{"vehicleNo": "<number>", "cycleId": "<uuid>"}`, `Content-Type: application/json` | HTTP 200 = ACK. Reference default `http://172.19.22.25:5555/` (**ASSUMED**). |
-| Kiosk → controller | `POST /vehicle-pass` | Payload and rules in [05](05-api-contracts.md). |
+| Kiosk → controller | `POST /vehicle-pass`                                                                                       | Payload and rules in [05](05-api-contracts.md).                              |
 
 ## 7. Best-effort vs critical devices
 
-| Device | Class | If it fails |
-|--------|-------|-------------|
-| ADAM sensors | **Critical** | Cycle cannot start. During a cycle it counts as "not positioned" / "not clear" until timeout. |
-| ADAM barrier relay | **Critical** | Abort the cycle. Whatever the ON result, force OFF until it is acknowledged (relay guard). |
-| Kiosk | **Critical** | Abort the cycle after retries. |
-| LED | Best effort | Log a warning. The cycle continues. |
-| Speaker | Best effort | Log a warning. The cycle continues. |
+| Device             | Class        | If it fails                                                                                   |
+| ------------------ | ------------ | --------------------------------------------------------------------------------------------- |
+| ADAM sensors       | **Critical** | Cycle cannot start. During a cycle it counts as "not positioned" / "not clear" until timeout. |
+| ADAM barrier relay | **Critical** | Abort the cycle. Whatever the ON result, force OFF until it is acknowledged (relay guard).    |
+| Kiosk              | **Critical** | Abort the cycle after retries.                                                                |
+| LED                | Best effort  | Log a warning. The cycle continues.                                                           |
+| Speaker            | Best effort  | Log a warning. The cycle continues.                                                           |

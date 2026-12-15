@@ -430,6 +430,11 @@ export class CycleCoordinator {
     return this.active !== null;
   }
 
+  /** A truck is (or may be) on the weighbridge under a cycle: admission is over. */
+  hasRunningCycle(): boolean {
+    return this.active !== null && this.active.state !== 'ADMITTING';
+  }
+
   activeInfo(): ActiveCycleInfo | null {
     const c = this.active;
     if (c === null) return null;

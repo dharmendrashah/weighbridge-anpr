@@ -6,6 +6,7 @@ import type {
   RunMode,
 } from './cycle-coordinator.js';
 import type { MeteredSensors } from './metered.js';
+import type { QuarantineSensors } from './quarantine-sensors.js';
 import type { DeviceKey, Metrics } from './metrics.js';
 import type { BarrierController } from './ports/barrier-controller.js';
 import type { Clock } from './ports/clock.js';
@@ -33,6 +34,10 @@ export interface StatusSnapshot {
     readonly readAgeMs: number | null;
     readonly values: Readonly<Record<string, SensorValue>>;
     readonly sinceChangeMs: Readonly<Record<string, number>>;
+    /** End sensors being ignored because they stayed high with no truck. */
+    readonly faulty: readonly string[];
+    /** End sensors high with no truck, not yet ignored. */
+    readonly suspect: readonly { readonly sensor: string; readonly highForS: number }[];
   };
   readonly cycle: ActiveCycleInfo | null;
   readonly guards: GuardsInfo & {
@@ -58,6 +63,7 @@ export class StatusService {
       barrier: BarrierController;
       metrics: Metrics;
       sensors: MeteredSensors;
+      quarantine: QuarantineSensors;
       clock: Clock;
       weighbridgeId: string;
       version: string;
@@ -109,7 +115,13 @@ export class StatusService {
         relaySafe: barrier.isSafe(),
         pendingOff: barrierStatus.pendingOff,
       },
-      sensors: { readAgeMs: latest?.ageMs ?? null, values, sinceChangeMs },
+      sensors: {
+        readAgeMs: latest?.ageMs ?? null,
+        values,
+        sinceChangeMs,
+        faulty: this.d.quarantine.faultyLabels(),
+        suspect: this.d.quarantine.suspectLabels(),
+      },
       cycle: coordinator.activeInfo(),
       guards: { ...coordinator.guardsInfo(), lastAbort: metrics.lastAbort() },
       devices: {

@@ -40,6 +40,8 @@ export const statusSchema = z.object({
     readAgeMs: z.number().nullable(),
     values: z.record(z.string(), sensorValue),
     sinceChangeMs: z.record(z.string(), z.number()),
+    faulty: z.array(z.string()).default([]),
+    suspect: z.array(z.object({ sensor: z.string(), highForS: z.number() })).default([]),
   }),
   cycle: z
     .object({

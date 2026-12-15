@@ -13,6 +13,7 @@ import {
   MeteredSensors,
 } from './application/metered.js';
 import { Metrics } from './application/metrics.js';
+import { QuarantineSensors } from './application/quarantine-sensors.js';
 import { OperatorService } from './application/operator-service.js';
 import type { AudioPlayer } from './application/ports/audio-player.js';
 import type { Clock } from './application/ports/clock.js';
@@ -85,11 +86,19 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     timeoutMs: config.adam.timeoutMs,
   });
   const barrier = new MeteredBarrier(adamBarrier, metrics, clock);
-  const sensors = new MeteredSensors(
+  const meteredSensors = new MeteredSensors(
     new AdamSensors(link, config.sensors.middle, config.sensors.ends),
     metrics,
     clock,
   );
+  let hasRunningCycle = (): boolean => false;
+  const sensors = new QuarantineSensors(meteredSensors, {
+    clock,
+    logger,
+    faultAfterS: config.sensors.faultAfterS,
+    hasRunningCycle: () => hasRunningCycle(),
+    endCount: config.sensors.ends.length,
+  });
 
   const led: LedDisplay =
     config.led.enabled && config.led.left && config.led.right
@@ -142,12 +151,14 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     config: cycleConfig,
     observer: metrics,
   });
+  hasRunningCycle = () => coordinator.hasRunningCycle();
   const operator = new OperatorService({ coordinator, ...ports, logger });
   const status = new StatusService({
     coordinator,
     barrier,
     metrics,
-    sensors,
+    sensors: meteredSensors,
+    quarantine: sensors,
     clock,
     weighbridgeId: config.weighbridgeId,
     version: VERSION,

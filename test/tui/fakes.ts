@@ -12,6 +12,8 @@ export const STATUS: AdminStatus = {
     readAgeMs: 100,
     values: { S1: 'low', S2: 'high', S3: 'low' },
     sinceChangeMs: { S1: 90000, S2: 12000, S3: 90000 },
+    faulty: [],
+    suspect: [],
   },
   cycle: {
     cycleId: '8f3a1111-2222',

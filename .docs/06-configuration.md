@@ -33,30 +33,47 @@ One JSON file, `config.json`, in the same spirit as the ANPR project's
 {
   "weighbridgeId": "WB-01",
   "logLevel": "info",
-  "http": { "host": "0.0.0.0", "port": 8080,
-            "vehiclePassAllowFrom": ["172.19.22.25"] },
+  "http": { "host": "0.0.0.0", "port": 8080, "vehiclePassAllowFrom": ["172.19.22.25"] },
   "auth": { "anprToken": "change-me" },
-  "adam": { "host": "172.19.22.7", "port": 502, "unitId": 1,
-            "timeoutMs": 2000, "retryAttempts": 3, "retryBackoffMs": 200 },
+  "adam": {
+    "host": "172.19.22.7",
+    "port": 502,
+    "unitId": 1,
+    "timeoutMs": 2000,
+    "retryAttempts": 3,
+    "retryBackoffMs": 200
+  },
   "barrier": { "leftCoil": 16, "rightCoil": 17, "pulseMs": 2000 },
-  "sensors": { "middle": 1, "ends": [2, 0],
-               "pollIntervalMs": 100, "idlePollIntervalMs": 5000 },
+  "sensors": { "middle": 1, "ends": [2, 0], "pollIntervalMs": 100, "idlePollIntervalMs": 5000 },
   "led": {
-    "enabled": true, "timeoutMs": 3000,
-    "left":  { "host": "172.19.22.10", "port": 80, "username": "admin", "password": "admin" },
+    "enabled": true,
+    "timeoutMs": 3000,
+    "left": { "host": "172.19.22.10", "port": 80, "username": "admin", "password": "admin" },
     "right": { "host": "172.19.22.9", "port": 80, "username": "admin", "password": "admin" }
   },
   "audio": {
-    "enabled": true, "playTimeoutMs": 10000,
+    "enabled": true,
+    "playTimeoutMs": 10000,
     "clips": { "moveForward": "assets/audio/move-forward.wav" }
   },
-  "kiosk": { "url": "http://172.19.22.25:5555/", "timeoutMs": 5000,
-             "retryAttempts": 3, "retryBackoffMs": 1000 },
-  "cycle": { "positionStableMs": 5000, "positionTimeoutS": 180,
-             "weighmentTimeoutS": 300, "clearStableMs": 3000, "clearTimeoutS": 120,
-             "admissionClearMs": 1000,
-             "cooldownAfterReleaseS": 10, "recentVehicleWindowS": 300,
-             "lateCallbackWindowS": 900, "placeholderNumbers": ["0"] }
+  "kiosk": {
+    "url": "http://172.19.22.25:5555/",
+    "timeoutMs": 5000,
+    "retryAttempts": 3,
+    "retryBackoffMs": 1000
+  },
+  "cycle": {
+    "positionStableMs": 5000,
+    "positionTimeoutS": 180,
+    "weighmentTimeoutS": 300,
+    "clearStableMs": 3000,
+    "clearTimeoutS": 120,
+    "admissionClearMs": 1000,
+    "cooldownAfterReleaseS": 10,
+    "recentVehicleWindowS": 300,
+    "lateCallbackWindowS": 900,
+    "placeholderNumbers": ["0"]
+  }
 }
 ```
 
@@ -69,75 +86,76 @@ site sets its own.
 
 ### Top level, HTTP and security
 
-| Key | Default | Notes |
-|-----|---------|-------|
-| `weighbridgeId` | **required** | Short name of this weighbridge. Added to every log line. |
-| `logLevel` | `info` | `debug` shows admission rejections on every retry. |
-| `http.host` | `0.0.0.0` | Bind inside the container. Limit exposure with compose and the firewall. |
-| `http.port` | `8080` | The compose port mapping must use the same number ([08](08-docker-deployment.md)). |
+| Key                         | Default      | Notes                                                                                                                                                                                                            |
+| --------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `weighbridgeId`             | **required** | Short name of this weighbridge. Added to every log line.                                                                                                                                                         |
+| `logLevel`                  | `info`       | `debug` shows admission rejections on every retry.                                                                                                                                                               |
+| `http.host`                 | `0.0.0.0`    | Bind inside the container. Limit exposure with compose and the firewall.                                                                                                                                         |
+| `http.port`                 | `8080`       | The compose port mapping must use the same number ([08](08-docker-deployment.md)).                                                                                                                               |
 | `http.vehiclePassAllowFrom` | **required** | Source IPs allowed to call `/vehicle-pass` (just the kiosk). This is the **only** protection on that route, because the kiosk sends no token. An empty array `[]` disables the check and logs a warning at boot. |
-| `auth.anprToken` | **required** | Bearer token for `POST /api/v1/vehicles`. Never logged. |
+| `auth.anprToken`            | **required** | Bearer token for `POST /api/v1/vehicles`. Never logged.                                                                                                                                                          |
 
 ### ADAM (Modbus TCP)
 
-| Key | Default | Notes |
-|-----|---------|-------|
-| `adam.host` | **required** | `172.19.22.7` at the reference site, **ASSUMED**. |
-| `adam.port` | `502` | |
-| `adam.unitId` | `1` | |
-| `adam.timeoutMs` | `2000` | Per request. A timeout destroys the socket ([02 §3](02-hardware.md)). |
-| `adam.retryAttempts` | `3` | **Total attempts**, not "retries after the first". Applies to barrier writes only. Sensor reads are always one attempt. |
-| `adam.retryBackoffMs` | `200` | Linear, between attempts. Also the interval of the relay guard. |
-| `barrier.leftCoil` | **required** | Modbus **protocol** (0-based) address. `16` at the reference site, **ASSUMED**. Open pulse only. |
-| `barrier.rightCoil` | **required** | Same. `17` at the reference site, **ASSUMED**. |
-| `barrier.pulseMs` | `2000` | Coil ON duration. Record the minimum that works at commissioning. |
-| `sensors.middle` | **required** | S2 discrete input (0-based). `1` at the reference site, **ASSUMED**. |
-| `sensors.ends` | **required** | List of end-sensor discrete inputs (S1, S3). Remove a damaged one here. An explicit `[]` is allowed and means "S2 only". There is **no default**, so a forgotten key cannot silently remove the safety sensors. |
-| `sensors.pollIntervalMs` | `100` | Sensor polling during a cycle and admission. |
-| `sensors.idlePollIntervalMs` | `5000` | Read when no cycle runs, only to log state transitions (`adam_offline`, `platform_occupied`, ...). Never changes behaviour. |
+| Key                          | Default      | Notes                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ---------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `adam.host`                  | **required** | `172.19.22.7` at the reference site, **ASSUMED**.                                                                                                                                                                                                                                                                                                                                                              |
+| `adam.port`                  | `502`        |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `adam.unitId`                | `1`          |                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `adam.timeoutMs`             | `2000`       | Per request. A timeout destroys the socket ([02 §3](02-hardware.md)).                                                                                                                                                                                                                                                                                                                                          |
+| `adam.retryAttempts`         | `3`          | **Total attempts**, not "retries after the first". Applies to barrier writes only. Sensor reads are always one attempt.                                                                                                                                                                                                                                                                                        |
+| `adam.retryBackoffMs`        | `200`        | Linear, between attempts. Also the interval of the relay guard.                                                                                                                                                                                                                                                                                                                                                |
+| `barrier.leftCoil`           | **required** | Modbus **protocol** (0-based) address. `16` at the reference site, **ASSUMED**. Open pulse only.                                                                                                                                                                                                                                                                                                               |
+| `barrier.rightCoil`          | **required** | Same. `17` at the reference site, **ASSUMED**.                                                                                                                                                                                                                                                                                                                                                                 |
+| `barrier.pulseMs`            | `2000`       | Coil ON duration. Record the minimum that works at commissioning.                                                                                                                                                                                                                                                                                                                                              |
+| `sensors.middle`             | **required** | S2 discrete input (0-based). `1` at the reference site, **ASSUMED**.                                                                                                                                                                                                                                                                                                                                           |
+| `sensors.ends`               | **required** | List of end-sensor discrete inputs (S1, S3). Remove a damaged one here. An explicit `[]` is allowed and means "S2 only". There is **no default**, so a forgotten key cannot silently remove the safety sensors.                                                                                                                                                                                                |
+| `sensors.pollIntervalMs`     | `100`        | Sensor polling during a cycle and admission.                                                                                                                                                                                                                                                                                                                                                                   |
+| `sensors.faultAfterS`        | `0`          | `0` (off) or at least `60`. An **end** sensor that reads high for this long with **no truck on the platform** (no running cycle) is ignored (read as low) and logged as `sensor_quarantined`. It is trusted again after 3 low idle reads (`sensor_restored`). The middle sensor is never ignored. While a sensor is ignored a truck standing there is not seen: keep the booms **off**. A good value is `900`. |
+| `sensors.idlePollIntervalMs` | `5000`       | Read when no cycle runs, only to log state transitions (`adam_offline`, `platform_occupied`, ...). Never changes behaviour.                                                                                                                                                                                                                                                                                    |
 
 ### LED (telnet)
 
-| Key | Default | Notes |
-|-----|---------|-------|
-| `led.enabled` | `true` | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
-| `led.timeoutMs` | `3000` | Per write: connect, telnet negotiation and send. |
-| `led.left.host`, `led.right.host` | **required if enabled** | Per site. |
-| `led.<side>.port` | `80` | The sign's telnet port. `80` is what the reference config uses, **ASSUMED**. |
+| Key                               | Default                 | Notes                                                                                      |
+| --------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------ |
+| `led.enabled`                     | `true`                  | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
+| `led.timeoutMs`                   | `3000`                  | Per write: connect, telnet negotiation and send.                                           |
+| `led.left.host`, `led.right.host` | **required if enabled** | Per site.                                                                                  |
+| `led.<side>.port`                 | `80`                    | The sign's telnet port. `80` is what the reference config uses, **ASSUMED**.               |
 
 ### Audio
 
-| Key | Default | Notes |
-|-----|---------|-------|
-| `audio.enabled` | `true` | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
-| `audio.playTimeoutMs` | `10000` | A stuck `aplay` gets SIGTERM after this, SIGKILL 1 s later. Keep it above the clip length. |
-| `audio.clips.moveForward` | `assets/audio/move-forward.wav` | Path relative to `/app` inside the image. |
+| Key                       | Default                         | Notes                                                                                      |
+| ------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
+| `audio.enabled`           | `true`                          | `false` turns the adapter into a no-op. The `left` and `right` blocks may then be omitted. |
+| `audio.playTimeoutMs`     | `10000`                         | A stuck `aplay` gets SIGTERM after this, SIGKILL 1 s later. Keep it above the clip length. |
+| `audio.clips.moveForward` | `assets/audio/move-forward.wav` | Path relative to `/app` inside the image.                                                  |
 
 ### Kiosk
 
-| Key | Default | Notes |
-|-----|---------|-------|
-| `kiosk.url` | **required** | `http://172.19.22.25:5555/` at the reference site, **ASSUMED**. |
-| `kiosk.timeoutMs` | `5000` | Per attempt. |
-| `kiosk.retryAttempts` | `3` | **Total attempts.** |
-| `kiosk.retryBackoffMs` | `1000` | Linear. |
+| Key                    | Default      | Notes                                                           |
+| ---------------------- | ------------ | --------------------------------------------------------------- |
+| `kiosk.url`            | **required** | `http://172.19.22.25:5555/` at the reference site, **ASSUMED**. |
+| `kiosk.timeoutMs`      | `5000`       | Per attempt.                                                    |
+| `kiosk.retryAttempts`  | `3`          | **Total attempts.**                                             |
+| `kiosk.retryBackoffMs` | `1000`       | Linear.                                                         |
 
 ### Cycle timings
 
 Timer start and end points are defined in [03 §3](03-cycle-flow.md).
 
-| Key | Default | Notes |
-|-----|---------|-------|
-| `cycle.positionStableMs` | `5000` | S2 must stay high this long. Also the pre-weigh settle. |
-| `cycle.positionTimeoutS` | `180` | From the entry barrier pulse done to positioned. |
-| `cycle.weighmentTimeoutS` | `300` | From the first kiosk push attempt to `/vehicle-pass`. |
-| `cycle.clearStableMs` | `3000` | All enabled sensors low this long. Also the "vehicle left" window. |
-| `cycle.clearTimeoutS` | `120` | From the exit barrier pulse done to platform clear. Timeout logs an error and releases. |
-| `cycle.admissionClearMs` | `1000` | Admission needs all sensors low for this long. |
-| `cycle.cooldownAfterReleaseS` | `10` | Admission pause after a cycle release. `0` disables. |
-| `cycle.recentVehicleWindowS` | `300` | Same number refused for this long after a **completed** cycle. `0` disables. |
-| `cycle.lateCallbackWindowS` | `900` | A late `vehicle pass` is honoured this long after `kiosk_unreachable`, `weighment_failed` or `weighment_timeout`. `0` disables. |
-| `cycle.placeholderNumbers` | `["0"]` | Normalised numbers that stand for "unknown plate". They skip the recent window and never get the idempotent `202`. Entries are normalised at load. |
+| Key                           | Default | Notes                                                                                                                                              |
+| ----------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cycle.positionStableMs`      | `5000`  | S2 must stay high this long. Also the pre-weigh settle.                                                                                            |
+| `cycle.positionTimeoutS`      | `180`   | From the entry barrier pulse done to positioned.                                                                                                   |
+| `cycle.weighmentTimeoutS`     | `300`   | From the first kiosk push attempt to `/vehicle-pass`.                                                                                              |
+| `cycle.clearStableMs`         | `3000`  | All enabled sensors low this long. Also the "vehicle left" window.                                                                                 |
+| `cycle.clearTimeoutS`         | `120`   | From the exit barrier pulse done to platform clear. Timeout logs an error and releases.                                                            |
+| `cycle.admissionClearMs`      | `1000`  | Admission needs all sensors low for this long.                                                                                                     |
+| `cycle.cooldownAfterReleaseS` | `10`    | Admission pause after a cycle release. `0` disables.                                                                                               |
+| `cycle.recentVehicleWindowS`  | `300`   | Same number refused for this long after a **completed** cycle. `0` disables.                                                                       |
+| `cycle.lateCallbackWindowS`   | `900`   | A late `vehicle pass` is honoured this long after `kiosk_unreachable`, `weighment_failed` or `weighment_timeout`. `0` disables.                    |
+| `cycle.placeholderNumbers`    | `["0"]` | Normalised numbers that stand for "unknown plate". They skip the recent window and never get the idempotent `202`. Entries are normalised at load. |
 
 ## 3. Validation rules (checked at boot)
 
