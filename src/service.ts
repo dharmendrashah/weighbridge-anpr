@@ -40,7 +40,7 @@ import { EventRing } from './infrastructure/logging/event-ring.js';
 import { PinoLogger } from './infrastructure/logging/pino-logger.js';
 import { SystemClock } from './infrastructure/system-clock.js';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.6.0';
 
 /** How often kiosk and LED signs are checked for a connection while idle, and how long one check waits. */
 const PROBE_INTERVAL_MS = 30_000;
