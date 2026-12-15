@@ -140,6 +140,21 @@ site sets its own.
 | `kiosk.retryAttempts`  | `3`          | **Total attempts.**                                             |
 | `kiosk.retryBackoffMs` | `1000`       | Linear.                                                         |
 
+### Watchman (0.4.8, all optional)
+
+| Key                         | Default                                                  | Notes                                                                                                                                            |
+| --------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `watchman.enabled`          | `true`                                                   | Turns the problem checks and messages on or off. Never changes a cycle.                                                                          |
+| `watchman.intervalS`        | `30`                                                     | How often it looks (at least 5).                                                                                                                 |
+| `watchman.deviceDownAfterS` | `60`                                                     | A sign, speaker, kiosk, boom or the gate box must fail this long before it is reported (at least 10).                                            |
+| `watchman.clearAfterS`      | `30`                                                     | A problem is cleared once it has been fine this long.                                                                                            |
+| `watchman.sensorStuckS`     | `900`                                                    | An eye high with no truck this long is reported (at least 60).                                                                                   |
+| `watchman.refusedAfterS`    | `600`                                                    | Trucks turned away with `pad_occupied` this long, still going on, is reported (at least 60).                                                     |
+| `watchman.noVehicleAfterS`  | `10800`                                                  | No ANPR request and no truck on the middle eye for this long. `0` is off, otherwise at least `600`.                                              |
+| `watchman.reminderEveryS`   | `1800`                                                   | An open problem is repeated this often (at least 60).                                                                                            |
+| `watchman.quietHours`       | `{"from":"00:00","to":"06:00","timeZone":"Asia/Muscat"}` | `no_vehicle` only. `null` for none. `from` and `to` are `HH:MM`, may cross midnight, and must differ.                                            |
+| `watchman.whatsapp`         | `null`                                                   | `{ "gatewayUrl", "contentSid", "phoneNumbers": ["+91..."], "timeoutMs": 10000 }`. Posts each message to the gateway. Secret: keep it out of git. |
+
 ### Cycle timings
 
 Timer start and end points are defined in [03 §3](03-cycle-flow.md).

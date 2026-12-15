@@ -21,15 +21,15 @@ Diagram: draw.io page 6 (sequence).
 
 ### Fastify rules (these are part of the contract)
 
-| Rule | Why |
-|------|-----|
+| Rule                                                                                                                                                                                                               | Why                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | One catch-all content-type parser. The body is parsed as JSON **whatever the declared `Content-Type`** (missing, `text/plain`, `application/json; charset=...`). Empty or malformed body is `400 invalid_request`. | Fastify's default answers `415` for non-JSON types. The kiosk cannot change, so we must not depend on what it declares. |
-| `bodyLimit` 16 KiB. Oversize is `400 invalid_request`. | Nothing legitimate is bigger. |
-| `setErrorHandler` maps every framework error (parse, size, validation) to `{ "error": "invalid_request" }` and any other error to `500 { "error": "internal" }`. | One error shape. |
-| `setNotFoundHandler` returns `404 { "error": "not_found" }`. | Same. |
-| Bearer auth for ANPR runs in an `onRequest` hook, so `401` is decided **before** the body is parsed. | Matches the admission order in [03 §2](03-cycle-flow.md). |
-| Fastify is given the application's pino instance (with the redaction above). | One logger. |
-| While shutting down, `POST` routes answer `503 { "error": "shutting_down" }`. `GET /health` keeps answering `200`. | Docker is stopping us anyway. |
+| `bodyLimit` 16 KiB. Oversize is `400 invalid_request`.                                                                                                                                                             | Nothing legitimate is bigger.                                                                                           |
+| `setErrorHandler` maps every framework error (parse, size, validation) to `{ "error": "invalid_request" }` and any other error to `500 { "error": "internal" }`.                                                   | One error shape.                                                                                                        |
+| `setNotFoundHandler` returns `404 { "error": "not_found" }`.                                                                                                                                                       | Same.                                                                                                                   |
+| Bearer auth for ANPR runs in an `onRequest` hook, so `401` is decided **before** the body is parsed.                                                                                                               | Matches the admission order in [03 §2](03-cycle-flow.md).                                                               |
+| Fastify is given the application's pino instance (with the redaction above).                                                                                                                                       | One logger.                                                                                                             |
+| While shutting down, `POST` routes answer `503 { "error": "shutting_down" }`. `GET /health` keeps answering `200`.                                                                                                 | Docker is stopping us anyway.                                                                                           |
 
 ## 2. `POST /api/v1/vehicles` — ANPR to controller
 
@@ -41,24 +41,24 @@ Request:
 { "vehicleNumber": "MH12AB1234", "side": "LEFT" }
 ```
 
-| Field | Rule |
-|-------|------|
+| Field           | Rule                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------- |
 | `vehicleNumber` | string, trimmed, 1–30 chars after trim (the LED limit). Must contain at least one letter or digit. |
-| `side` | `"LEFT"` or `"RIGHT"`. The side the vehicle arrives from. |
+| `side`          | `"LEFT"` or `"RIGHT"`. The side the vehicle arrives from.                                          |
 
 No other fields are read. Unknown fields are ignored, not rejected, so ANPR
 can add metadata without breaking us.
 
 Responses:
 
-| Status | Body | Meaning | ANPR should |
-|--------|------|---------|-------------|
-| `202` | `{ "cycleId": "<uuid>" }` | Accepted. The entry barrier is opening. Also returned for a retry of the **active** vehicle (same number, same side) once its cycle is past admission, with the same `cycleId`. | Keep the vehicle "in progress" (see below). |
-| `400` | `{ "error": "invalid_request" }` | Body failed validation. | Fix the bug. Do not retry unchanged. |
-| `401` | `{ "error": "unauthorized" }` | Missing or wrong token. | Fix config. |
-| `409` | `{ "error": "not_available" }` | Not now, for any reason. | Wait and retry later. |
-| `500` | `{ "error": "internal" }` | Unexpected bug. | Retry later. |
-| `503` | `{ "error": "shutting_down" }` | Process is stopping. | Retry later. |
+| Status | Body                             | Meaning                                                                                                                                                                         | ANPR should                                 |
+| ------ | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `202`  | `{ "cycleId": "<uuid>" }`        | Accepted. The entry barrier is opening. Also returned for a retry of the **active** vehicle (same number, same side) once its cycle is past admission, with the same `cycleId`. | Keep the vehicle "in progress" (see below). |
+| `400`  | `{ "error": "invalid_request" }` | Body failed validation.                                                                                                                                                         | Fix the bug. Do not retry unchanged.        |
+| `401`  | `{ "error": "unauthorized" }`    | Missing or wrong token.                                                                                                                                                         | Fix config.                                 |
+| `409`  | `{ "error": "not_available" }`   | Not now, for any reason.                                                                                                                                                        | Wait and retry later.                       |
+| `500`  | `{ "error": "internal" }`        | Unexpected bug.                                                                                                                                                                 | Retry later.                                |
+| `503`  | `{ "error": "shutting_down" }`   | Process is stopping.                                                                                                                                                            | Retry later.                                |
 
 `409` is deliberately vague (D2). The real reason ([03 §1](03-cycle-flow.md)
 `RejectReason`) goes to the controller log only.
@@ -93,7 +93,10 @@ gets `403`. The check runs before the body is read
 Request, success:
 
 ```json
-{ "message": "vehicle pass", "data": { "vehicleNo": "MH12AB1234", "weight": 41230, "backendId": "A-991" } }
+{
+  "message": "vehicle pass",
+  "data": { "vehicleNo": "MH12AB1234", "weight": 41230, "backendId": "A-991" }
+}
 ```
 
 Request, failure:
@@ -102,12 +105,12 @@ Request, failure:
 { "message": "vehicle failed", "data": { "vehicleNo": "MH12AB1234" } }
 ```
 
-| Field | Rule |
-|-------|------|
-| `message` | Compared case-insensitively after trim. Success: `vehicle pass`, `pass`, `success`. Failure: `vehicle failed`, `vehicle fail`, `failed`, `fail`. Anything else (or missing) is `400`. |
-| `data.vehicleNo` | A string, **or** a finite integer within the JS safe-integer range. Normalised before matching. **Required for a success outcome** (missing, `null`, boolean, object, array or an out-of-range number is `400`). Optional for a failure outcome. |
-| `data.weight`, `data.backendId` | Optional, any scalar. Logged only. |
-| `data.cycleId` | Optional string, 1–100 chars. The id the controller sent in its push to the kiosk. If present it **outranks the number**: the callback matches only the active cycle (or the late-pass memory) with that exact id, so a callback from an earlier visit of the same plate is refused. If absent, matching falls back to the number, as before. `vehicleNo` is still required for a success. |
+| Field                           | Rule                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `message`                       | Compared case-insensitively after trim. Success: `vehicle pass`, `pass`, `success`. Failure: `vehicle failed`, `vehicle fail`, `failed`, `fail`. Anything else (or missing) is `400`.                                                                                                                                                                                                      |
+| `data.vehicleNo`                | A string, **or** a finite integer within the JS safe-integer range. Normalised before matching. **Required for a success outcome** (missing, `null`, boolean, object, array or an out-of-range number is `400`). Optional for a failure outcome.                                                                                                                                           |
+| `data.weight`, `data.backendId` | Optional, any scalar. Logged only.                                                                                                                                                                                                                                                                                                                                                         |
+| `data.cycleId`                  | Optional string, 1–100 chars. The id the controller sent in its push to the kiosk. If present it **outranks the number**: the callback matches only the active cycle (or the late-pass memory) with that exact id, so a callback from an earlier visit of the same plate is refused. If absent, matching falls back to the number, as before. `vehicleNo` is still required for a success. |
 
 **Cycle id.** The controller creates it, one per visit (ANPR stays dumb and sends
 only the plate and side). It is returned in the `202`, pushed to the kiosk as
@@ -131,13 +134,13 @@ duplicate detection and this match):
 
 Responses:
 
-| Status | Body | Meaning |
-|--------|------|---------|
-| `200` | `{ "status": "ok" }` | Matched the active cycle (or accepted as a late pass, [03 §7](03-cycle-flow.md)). Outcome recorded. |
-| `400` | `{ "error": "invalid_request" }` | Not JSON, bad shape, unknown `message`, or a success without a usable `vehicleNo`. |
-| `403` | `{ "error": "forbidden" }` | Source IP not in `http.vehiclePassAllowFrom`. |
-| `409` | `{ "error": "no_matching_cycle" }` | No active cycle, number mismatch, push not started, duplicate, or a late pass the sensors do not support. Nothing changed. |
-| `503` | `{ "error": "shutting_down" }` | Process is stopping. |
+| Status | Body                               | Meaning                                                                                                                    |
+| ------ | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `200`  | `{ "status": "ok" }`               | Matched the active cycle (or accepted as a late pass, [03 §7](03-cycle-flow.md)). Outcome recorded.                        |
+| `400`  | `{ "error": "invalid_request" }`   | Not JSON, bad shape, unknown `message`, or a success without a usable `vehicleNo`.                                         |
+| `403`  | `{ "error": "forbidden" }`         | Source IP not in `http.vehiclePassAllowFrom`.                                                                              |
+| `409`  | `{ "error": "no_matching_cycle" }` | No active cycle, number mismatch, push not started, duplicate, or a late pass the sensors do not support. Nothing changed. |
+| `503`  | `{ "error": "shutting_down" }`     | Process is stopping.                                                                                                       |
 
 The handler only resolves the cycle's weighment promise (or starts the
 exit-only cycle) and returns. It never waits for a barrier.

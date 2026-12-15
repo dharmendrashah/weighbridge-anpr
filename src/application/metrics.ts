@@ -3,7 +3,15 @@ import type { Clock } from './ports/clock.js';
 import type { AdmissionResult, CycleObserver, CycleRecord } from './ports/cycle-observer.js';
 
 export type DeviceKey =
-  'adam.read' | 'adam.write' | 'led.LEFT' | 'led.RIGHT' | 'audio.LEFT' | 'audio.RIGHT' | 'kiosk';
+  | 'adam.read'
+  | 'adam.write'
+  | 'boom.LEFT'
+  | 'boom.RIGHT'
+  | 'led.LEFT'
+  | 'led.RIGHT'
+  | 'audio.LEFT'
+  | 'audio.RIGHT'
+  | 'kiosk';
 
 export interface DeviceStats {
   readonly successes: number;
@@ -11,6 +19,8 @@ export interface DeviceStats {
   readonly lastOk: boolean | null;
   readonly lastAtMs: number | null;
   readonly lastOkAtMs: number | null;
+  /** When the current run of failures began, or null while the last answer was good. */
+  readonly failingSinceMs: number | null;
   readonly lastLatencyMs: number | null;
   readonly lastError: string | null;
 }
@@ -37,6 +47,8 @@ export interface StatsSnapshot {
 }
 
 const KEEP_CYCLES = 200;
+/** Pad refusals further apart than this belong to two different streaks. */
+const PAD_REFUSAL_GAP_MS = 300_000;
 
 interface MutableDevice {
   successes: number;
@@ -44,6 +56,7 @@ interface MutableDevice {
   lastOk: boolean | null;
   lastAtMs: number | null;
   lastOkAtMs: number | null;
+  failingSinceMs: number | null;
   lastLatencyMs: number | null;
   lastError: string | null;
 }
@@ -63,6 +76,8 @@ export class Metrics implements CycleObserver {
   private readonly httpCounts: Record<string, number> = {};
   private readonly devices = new Map<DeviceKey, MutableDevice>();
   private lastAbortRecord: CycleRecord | null = null;
+  private lastVehicleMs: number | null = null;
+  private padRefusals: { sinceMs: number; lastMs: number } | null = null;
 
   constructor(private readonly clock: Clock) {}
 
@@ -74,6 +89,35 @@ export class Metrics implements CycleObserver {
 
   admission(result: AdmissionResult): void {
     this.admissionCounts[result] = (this.admissionCounts[result] ?? 0) + 1;
+    const now = this.clock.monotonicMs();
+    this.lastVehicleMs = now;
+    if (result === 'pad_occupied') {
+      const p = this.padRefusals;
+      this.padRefusals =
+        p === null || now - p.lastMs > PAD_REFUSAL_GAP_MS
+          ? { sinceMs: now, lastMs: now }
+          : { sinceMs: p.sinceMs, lastMs: now };
+    } else if (result === 'accepted') {
+      this.padRefusals = null;
+    }
+  }
+
+  /** The middle sensor read high: a truck is on the bridge. */
+  vehicleSeen(): void {
+    this.lastVehicleMs = this.clock.monotonicMs();
+  }
+
+  /** The last ANPR request or truck on the middle sensor, or null since the controller started. */
+  lastVehicleAtMs(): number | null {
+    return this.lastVehicleMs;
+  }
+
+  /** How long trucks have been refused because a sensor reads occupied, while it still goes on. */
+  padRefusalStreak(): { forMs: number; lastAgeMs: number } | null {
+    const p = this.padRefusals;
+    if (p === null) return null;
+    const now = this.clock.monotonicMs();
+    return { forMs: now - p.sinceMs, lastAgeMs: now - p.lastMs };
   }
 
   http(route: string, status: number): void {
@@ -89,15 +133,18 @@ export class Metrics implements CycleObserver {
       lastOk: null,
       lastAtMs: null,
       lastOkAtMs: null,
+      failingSinceMs: null,
       lastLatencyMs: null,
       lastError: null,
     };
     if (ok) {
       d.successes += 1;
       d.lastOkAtMs = now;
+      d.failingSinceMs = null;
     } else {
       d.failures += 1;
       d.lastError = error ?? 'failed';
+      d.failingSinceMs ??= now;
     }
     d.lastOk = ok;
     d.lastAtMs = now;

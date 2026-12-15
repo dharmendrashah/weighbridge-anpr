@@ -24,6 +24,21 @@ const sensorValue = z.enum(['high', 'low', 'unknown']);
 const device = z.object({ ok: z.boolean(), ageMs: z.number() }).nullable();
 const remaining = z.object({ number: z.string(), remainingMs: z.number() });
 
+const watchedProblem = z.object({
+  id: z.string(),
+  kind: z.string(),
+  side: side.nullable(),
+  level: z.enum(['stop', 'check']),
+  sinceMs: z.number(),
+  header: z.string(),
+  what: z.string(),
+  means: z.string(),
+  todo: z.string(),
+  message: z.string(),
+  details: z.string(),
+});
+export type AdminProblem = z.infer<typeof watchedProblem>;
+
 export const statusSchema = z.object({
   apiVersion: z.literal(API_VERSION),
   weighbridgeId: z.string(),
@@ -56,6 +71,7 @@ export const statusSchema = z.object({
       operatorRequest: z.enum(['reset', 'force']).nullable(),
     })
     .nullable(),
+  watchman: z.array(watchedProblem).default([]),
   guards: z.object({
     cooldownRemainingMs: z.number(),
     recent: z.array(remaining),

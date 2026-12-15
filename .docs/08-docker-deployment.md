@@ -7,10 +7,10 @@ attached (D3).
 
 Multi-stage build.
 
-| Stage | Base | Does |
-|-------|------|------|
-| `build` | Node LTS, slim (Debian) | `npm ci`, `tsc`, produces `dist/` (including `dist/main.js`, `dist/healthcheck.js`, `dist/bench.js`) |
-| `runtime` | Node LTS, slim (Debian) | `npm ci --omit=dev`, copies `dist/` and `assets/`, installs `alsa-utils` only |
+| Stage     | Base                    | Does                                                                                                 |
+| --------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| `build`   | Node LTS, slim (Debian) | `npm ci`, `tsc`, produces `dist/` (including `dist/main.js`, `dist/healthcheck.js`, `dist/bench.js`) |
+| `runtime` | Node LTS, slim (Debian) | `npm ci --omit=dev`, copies `dist/` and `assets/`, installs `alsa-utils` only                        |
 
 Notes:
 
@@ -41,25 +41,25 @@ services:
   wb-controller:
     image: wb-hardware-controller:<version>
     restart: unless-stopped
-    init: true                # reaps player zombies, forwards signals
+    init: true # reaps player zombies, forwards signals
     volumes:
-      - ./config:/app/config:ro      # a DIRECTORY holding config.json (see below)
-      - /dev/snd:/dev/snd            # sound cards (live view of the host dir)
+      - ./config:/app/config:ro # a DIRECTORY holding config.json (see below)
+      - /dev/snd:/dev/snd # sound cards (live view of the host dir)
     device_cgroup_rules:
-      - "c 116:* rwm"                # ALSA char devices, major 116 (verify with ls -l /dev/snd)
+      - 'c 116:* rwm' # ALSA char devices, major 116 (verify with ls -l /dev/snd)
     ports:
-      - "8080:8080"           # both numbers = http.port in config.json. Restrict at the firewall to ANPR + kiosk hosts
+      - '8080:8080' # both numbers = http.port in config.json. Restrict at the firewall to ANPR + kiosk hosts
     group_add:
-      - "29"                  # host's `audio` group id, edit per host (quoted number)
+      - '29' # host's `audio` group id, edit per host (quoted number)
     stop_grace_period: 15s
     healthcheck:
-      test: ["CMD", "node", "dist/healthcheck.js"]
+      test: ['CMD', 'node', 'dist/healthcheck.js']
       interval: 15s
       timeout: 3s
       retries: 3
     logging:
       driver: json-file
-      options: { max-size: "20m", max-file: "5" }
+      options: { max-size: '20m', max-file: '5' }
 ```
 
 Why these choices:
@@ -69,7 +69,7 @@ Why these choices:
   container looking at the old, deleted file. A directory mount always shows
   the current file.
 - **`/dev/snd` as a volume plus `device_cgroup_rules`, not `devices:`.** With
-  `devices:` the container fails to *create* if the sound cards are not yet
+  `devices:` the container fails to _create_ if the sound cards are not yet
   enumerated at host boot, and `restart: unless-stopped` does not recover from
   a create error. The volume form starts regardless, and a replugged card shows
   up inside the container because it is the same host directory. A card that
@@ -103,7 +103,7 @@ configured and no device names are needed.
    If a play fails after a replug, restart the container once.
 6. If the host runs PulseAudio or PipeWire (common on a Jetson desktop image),
    it can hold the card, and `aplay` in the container then fails with `Device or
-   resource busy`. Use a headless host, or stop the sound server.
+resource busy`. Use a headless host, or stop the sound server.
 7. Commissioning: `wb-controller bench audio left` must be audible. A play with no usable
    output logs `audio_failed` with the ALSA message.
 
@@ -135,14 +135,14 @@ runs with `audio.enabled` set to `false`.
 
 ## 6. Lifecycle
 
-| Event | Behaviour |
-|-------|-----------|
-| `docker stop` | `SIGTERM`, graceful shutdown per [07 §4](07-failure-modes.md), 15 s grace, 12 s internal hard limit |
-| Crash or host power cut | Docker restarts it. State is lost (D4). Boot forces both barrier coils OFF and blanks both LEDs ([03 §5](03-cycle-flow.md)) |
-| Host reboot | `wb-controller.service` (enabled by the installer) starts after Docker and brings the container up. Docker's `restart: unless-stopped` covers crashes. See §8 |
-| Auto-update | `wb-controller-update.timer` runs every minute (2 min after boot). See §8 |
-| Upgrade | `wb-controller update`: pulls the new tag first, refuses while a cycle is running (`--force` overrides), validates `config.json` against the new image, restarts, waits for healthy, and goes back to the old tag on its own if it is not healthy |
-| Rollback | `wb-controller rollback` runs the previous tag. No migrations exist |
+| Event                   | Behaviour                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker stop`           | `SIGTERM`, graceful shutdown per [07 §4](07-failure-modes.md), 15 s grace, 12 s internal hard limit                                                                                                                                               |
+| Crash or host power cut | Docker restarts it. State is lost (D4). Boot forces both barrier coils OFF and blanks both LEDs ([03 §5](03-cycle-flow.md))                                                                                                                       |
+| Host reboot             | `wb-controller.service` (enabled by the installer) starts after Docker and brings the container up. Docker's `restart: unless-stopped` covers crashes. See §8                                                                                     |
+| Auto-update             | `wb-controller-update.timer` runs every minute (2 min after boot). See §8                                                                                                                                                                         |
+| Upgrade                 | `wb-controller update`: pulls the new tag first, refuses while a cycle is running (`--force` overrides), validates `config.json` against the new image, restarts, waits for healthy, and goes back to the old tag on its own if it is not healthy |
+| Rollback                | `wb-controller rollback` runs the previous tag. No migrations exist                                                                                                                                                                               |
 
 ### Operator TUI
 
@@ -213,14 +213,14 @@ Needs Linux with systemd on amd64 or arm64. The script is safe to run again.
 It installs Docker if missing, verifies the release files against
 `SHA256SUMS`, pulls the image, and lays out:
 
-| Path | What |
-|------|------|
-| `/opt/wb-controller/docker-compose.yml`, `docker-compose.audio.yml` | production compose (audio file is used only if `/dev/snd` exists) |
-| `/opt/wb-controller/.env` | `WB_VERSION`, `WB_PREVIOUS`, image, repo. Written by the tooling |
-| `/opt/wb-controller/config/config.json` | the site config. Created once, never overwritten, mode 600, owner uid 1000 |
-| `/usr/local/bin/wb-controller` | the operations CLI |
-| `/etc/systemd/system/wb-controller.service` | start at boot |
-| `/etc/systemd/system/wb-controller-update.{service,timer}` | auto-update, every minute |
+| Path                                                                | What                                                                       |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `/opt/wb-controller/docker-compose.yml`, `docker-compose.audio.yml` | production compose (audio file is used only if `/dev/snd` exists)          |
+| `/opt/wb-controller/.env`                                           | `WB_VERSION`, `WB_PREVIOUS`, image, repo. Written by the tooling           |
+| `/opt/wb-controller/config/config.json`                             | the site config. Created once, never overwritten, mode 600, owner uid 1000 |
+| `/usr/local/bin/wb-controller`                                      | the operations CLI                                                         |
+| `/etc/systemd/system/wb-controller.service`                         | start at boot                                                              |
+| `/etc/systemd/system/wb-controller-update.{service,timer}`          | auto-update, every minute                                                  |
 
 A first install does **not** start the controller: the example config points at
 reference addresses. It prints the generated ANPR bearer token; the operator
@@ -251,7 +251,7 @@ the same path as `wb-controller update`, but only when all of these hold:
 - no vehicle cycle is running; otherwise it retries at the next check;
 - the version was not rolled back, and its config check did not fail, on this
   host (`WB_SKIP` in `.env`). A newer release is tried again. `wb-controller
-  update` clears it.
+update` clears it.
 
 A failed download or pull is not marked: it is retried at the next check. A bad
 release rolls back on its own (health check) and is not retried. The release

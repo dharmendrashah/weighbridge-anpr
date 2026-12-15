@@ -19,6 +19,7 @@ export class QuarantineSensors implements PlatformSensors {
   private readonly highSince: (number | null)[];
   private readonly lowReads: number[];
   private readonly faulty = new Set<number>();
+  private middleHighSince: number | null = null;
 
   constructor(
     private readonly inner: PlatformSensors,
@@ -36,9 +37,10 @@ export class QuarantineSensors implements PlatformSensors {
 
   async read(): Promise<SensorSnapshot> {
     const raw = await this.inner.read();
-    if (this.d.faultAfterS <= 0) return raw;
     const now = this.d.clock.monotonicMs();
     const running = this.d.hasRunningCycle();
+    if (running || raw.middle !== 'high') this.middleHighSince = null;
+    else this.middleHighSince ??= now;
     const ends = raw.ends.map((value, i): SensorValue => {
       if (running) {
         this.highSince[i] = null;
@@ -69,7 +71,7 @@ export class QuarantineSensors implements PlatformSensors {
     this.lowReads[i] = 0;
     const since = this.highSince[i] ?? now;
     this.highSince[i] = since;
-    if (!this.faulty.has(i) && now - since >= this.d.faultAfterS * 1000) {
+    if (this.d.faultAfterS > 0 && !this.faulty.has(i) && now - since >= this.d.faultAfterS * 1000) {
       this.faulty.add(i);
       this.d.logger.error('sensor_quarantined', {
         sensor: endLabel(i),
@@ -82,6 +84,13 @@ export class QuarantineSensors implements PlatformSensors {
   /** End sensors being ignored right now, as labels (S1, S3). */
   faultyLabels(): string[] {
     return [...this.faulty].sort().map(endLabel);
+  }
+
+  /** How long the middle sensor has read high with no running cycle, or null. */
+  middleHighForS(): number | null {
+    return this.middleHighSince === null
+      ? null
+      : Math.round((this.d.clock.monotonicMs() - this.middleHighSince) / 1000);
   }
 
   /** End sensors that are high with no truck but not yet quarantined, with how long. */

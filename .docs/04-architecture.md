@@ -62,26 +62,26 @@ wb-hardware-controller/
 
 Import rules, enforced by ESLint `no-restricted-imports` per folder:
 
-| Folder | May import |
-|--------|-----------|
-| `domain` | nothing outside `domain` |
-| `application` | `domain`, `application` (no pino, no config module) |
-| `infrastructure` | `domain`, `application` (ports and `CycleConfig`), third-party libs |
-| `tui` | `admin-contract`, Ink, React. Never `domain`, `application` or `infrastructure` |
-| `admin-contract` | nothing |
-| `main.ts` | everything. It maps the validated zod config onto `CycleConfig` and the adapter option types |
+| Folder           | May import                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `domain`         | nothing outside `domain`                                                                     |
+| `application`    | `domain`, `application` (no pino, no config module)                                          |
+| `infrastructure` | `domain`, `application` (ports and `CycleConfig`), third-party libs                          |
+| `tui`            | `admin-contract`, Ink, React. Never `domain`, `application` or `infrastructure`              |
+| `admin-contract` | nothing                                                                                      |
+| `main.ts`        | everything. It maps the validated zod config onto `CycleConfig` and the adapter option types |
 
 ## 3. Ports (the seven interfaces the application depends on)
 
-| Port | Methods | Failure contract |
-|------|---------|------------------|
-| `BarrierController` | `open(side, signal)`, `isSafe()`, `shutdown(budgetMs)` | `open` resolves `ok` or `fault`, never throws. An aborted pulse writes OFF at once and resolves `fault`. `isSafe()` is false while any coil may be energised (always at boot). `shutdown` forces every coil OFF within the budget. |
-| `PlatformSensors` | `read()` → snapshot `{ middle, ends }` where each value is `high`, `low` or `unknown` | Never throws. One attempt, no retry. Unreadable = `unknown`. All sensors come from one request. |
-| `LedDisplay` | `show(side, text)`, `clear(side)` | Best effort. Never throws. Returns `ok` or `failed`. |
-| `AudioPlayer` | `play(side, clip)` | Best effort. Never throws. |
-| `KioskClient` | `sendVehicleNumber(number)` | Resolves `acked` or `failed`. Retries live **inside the workflow**, not the adapter. |
-| `Clock` | `monotonicMs()`, `wallIso()`, `sleep(ms, signal)` | `sleep` **resolves** `'elapsed'` or `'aborted'`, never rejects. `monotonicMs()` drives every duration, window and cooldown. `wallIso()` is for log timestamps only. Lets tests run a 5-minute cycle in milliseconds and test a wall-clock jump. |
-| `Logger` | `debug/info/warn/error(event, fields)`, `child(fields)` | Never throws. Implemented by a thin pino adapter. The application never imports pino. |
+| Port                | Methods                                                                               | Failure contract                                                                                                                                                                                                                                |
+| ------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BarrierController` | `open(side, signal)`, `isSafe()`, `shutdown(budgetMs)`                                | `open` resolves `ok` or `fault`, never throws. An aborted pulse writes OFF at once and resolves `fault`. `isSafe()` is false while any coil may be energised (always at boot). `shutdown` forces every coil OFF within the budget.              |
+| `PlatformSensors`   | `read()` → snapshot `{ middle, ends }` where each value is `high`, `low` or `unknown` | Never throws. One attempt, no retry. Unreadable = `unknown`. All sensors come from one request.                                                                                                                                                 |
+| `LedDisplay`        | `show(side, text)`, `clear(side)`                                                     | Best effort. Never throws. Returns `ok` or `failed`.                                                                                                                                                                                            |
+| `AudioPlayer`       | `play(side, clip)`                                                                    | Best effort. Never throws.                                                                                                                                                                                                                      |
+| `KioskClient`       | `sendVehicleNumber(number)`                                                           | Resolves `acked` or `failed`. Retries live **inside the workflow**, not the adapter.                                                                                                                                                            |
+| `Clock`             | `monotonicMs()`, `wallIso()`, `sleep(ms, signal)`                                     | `sleep` **resolves** `'elapsed'` or `'aborted'`, never rejects. `monotonicMs()` drives every duration, window and cooldown. `wallIso()` is for log timestamps only. Lets tests run a 5-minute cycle in milliseconds and test a wall-clock jump. |
+| `Logger`            | `debug/info/warn/error(event, fields)`, `child(fields)`                               | Never throws. Implemented by a thin pino adapter. The application never imports pino.                                                                                                                                                           |
 
 Each port is small and serves one caller. The workflow never sees Modbus,
 HTTP forms or ALSA. Domain-level helper types (`AdmissionSnapshot`,
@@ -91,11 +91,11 @@ HTTP forms or ALSA. Domain-level helper types (`AdmissionSnapshot`,
 
 ## 4. Application classes
 
-| Class | Responsibility | Depends on |
-|-------|----------------|------------|
-| `AdmissionPolicy` | Decide accept / reject from a plain snapshot (active cycle, now, last release, recent list, relay safe flag, sensor result). Pure function. | domain only |
+| Class              | Responsibility                                                                                                                                                                                                                                               | Depends on                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `AdmissionPolicy`  | Decide accept / reject from a plain snapshot (active cycle, now, last release, recent list, relay safe flag, sensor result). Pure function.                                                                                                                  | domain only                                                                                              |
 | `CycleCoordinator` | Owns `activeCycle`, the recent-vehicles list, `lastReleaseAt`, `lastAbort` and the shutting-down flag. Exposes `submitVehicle()`, `reportWeighment()` (including the late-pass rule) and `shutdown()`. Runs the admission sensor check. Starts the workflow. | `AdmissionPolicy`, `PlatformSensors`, `BarrierController` (`isSafe`), `CycleWorkflow`, `Clock`, `Logger` |
-| `CycleWorkflow` | Run steps 1–7 of [03 §4](03-cycle-flow.md) (or 5–7 for an exit-only cycle). Always ends with the release `finally`. | all seven ports |
+| `CycleWorkflow`    | Run steps 1–7 of [03 §4](03-cycle-flow.md) (or 5–7 for an exit-only cycle). Always ends with the release `finally`.                                                                                                                                          | all seven ports                                                                                          |
 
 | `OperatorService` | Validates and runs manual actions (open, reset, force finish, hold, emergency, guards, LED, audio). No I/O of its own. See [13](13-operator-tui.md). | `CycleCoordinator`, `BarrierController`, `LedDisplay`, `AudioPlayer`, `Metrics` |
 | `Metrics` | Last 200 cycle records, admission and device counters. In memory only. | `Clock` |
@@ -118,6 +118,7 @@ business logic.
   Every wait is a loop of `sleep(pollIntervalMs, signal)` that resolves
   `'aborted'` (never throws) and checks the deadline each iteration. This keeps
   "timeout" and "shutdown" distinguishable.
+
 - **Hardware access is serialised per request, per device.** The ADAM
   connection has a mutex held for one request only, never across a pulse sleep.
   Each LED sign has a mutex. Each speaker has a one-deep queue.
@@ -143,18 +144,18 @@ business logic.
 
 ## 7. Technology choices
 
-| Concern | Choice | Why |
-|---------|--------|-----|
-| Runtime | Node.js current LTS (24 at time of writing, verify at kickoff) | Native `fetch`, `AbortSignal.timeout`, long support window |
-| Language | TypeScript, `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, ESM | "Strict" as requested |
-| HTTP server | Fastify | Typed, tiny, fast `inject()` for tests |
-| Validation | zod, for both HTTP bodies and `config.json` | One schema library. Config fails fast at boot |
-| Modbus | `modbus-serial` | Maintained, TypeScript types, has a TCP server for test fakes |
-| Outbound | Built-in `fetch` for the kiosk. `node:net` for the telnet LED signs | No extra dependency ([02 §4](02-hardware.md)) |
-| Logging | pino, JSON to stdout, redacting `authorization`. One instance, also handed to Fastify | Docker collects it. Child logger carries `weighbridgeId` and `cycleId` |
-| Tests | Vitest | Fast, TypeScript native, fake timers |
-| Lint / format | ESLint (typescript-eslint strict) and Prettier | Includes the import rules above |
-| Package manager | npm with a committed lockfile | Fewest moving parts |
+| Concern         | Choice                                                                                                    | Why                                                                    |
+| --------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Runtime         | Node.js current LTS (24 at time of writing, verify at kickoff)                                            | Native `fetch`, `AbortSignal.timeout`, long support window             |
+| Language        | TypeScript, `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, ESM | "Strict" as requested                                                  |
+| HTTP server     | Fastify                                                                                                   | Typed, tiny, fast `inject()` for tests                                 |
+| Validation      | zod, for both HTTP bodies and `config.json`                                                               | One schema library. Config fails fast at boot                          |
+| Modbus          | `modbus-serial`                                                                                           | Maintained, TypeScript types, has a TCP server for test fakes          |
+| Outbound        | Built-in `fetch` for the kiosk. `node:net` for the telnet LED signs                                       | No extra dependency ([02 §4](02-hardware.md))                          |
+| Logging         | pino, JSON to stdout, redacting `authorization`. One instance, also handed to Fastify                     | Docker collects it. Child logger carries `weighbridgeId` and `cycleId` |
+| Tests           | Vitest                                                                                                    | Fast, TypeScript native, fake timers                                   |
+| Lint / format   | ESLint (typescript-eslint strict) and Prettier                                                            | Includes the import rules above                                        |
+| Package manager | npm with a committed lockfile                                                                             | Fewest moving parts                                                    |
 
 Exact versions are pinned in `package-lock.json` at Phase 0. We do not
 hard-code version numbers in these docs.
@@ -163,13 +164,13 @@ hard-code version numbers in these docs.
 
 ### SOLID
 
-| Principle | Where it shows up |
-|-----------|-------------------|
-| **S**ingle responsibility | `AdmissionPolicy` only decides. `CycleCoordinator` only owns the lock. `CycleWorkflow` only sequences. Each adapter talks to one device. `StableCondition` only measures "true for N ms". |
-| **O**pen / closed | A network speaker is a new `AudioPlayer` adapter. A different position rule is a new use of `StableCondition`. Neither edits the workflow. |
-| **L**iskov substitution | Every adapter and every fake honours the port contract in §3: never throw, `unknown` is not `low`. Contract tests run the same suite against the real adapter (with a protocol fake) and the in-memory fake. |
-| **I**nterface segregation | Seven tiny ports instead of one `Hardware` interface. The workflow cannot call what it does not need. |
-| **D**ependency inversion | Application imports interfaces it owns. Adapters implement them. `main.ts` is the only place that knows both. |
+| Principle                 | Where it shows up                                                                                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **S**ingle responsibility | `AdmissionPolicy` only decides. `CycleCoordinator` only owns the lock. `CycleWorkflow` only sequences. Each adapter talks to one device. `StableCondition` only measures "true for N ms".                    |
+| **O**pen / closed         | A network speaker is a new `AudioPlayer` adapter. A different position rule is a new use of `StableCondition`. Neither edits the workflow.                                                                   |
+| **L**iskov substitution   | Every adapter and every fake honours the port contract in §3: never throw, `unknown` is not `low`. Contract tests run the same suite against the real adapter (with a protocol fake) and the in-memory fake. |
+| **I**nterface segregation | Seven tiny ports instead of one `Hardware` interface. The workflow cannot call what it does not need.                                                                                                        |
+| **D**ependency inversion  | Application imports interfaces it owns. Adapters implement them. `main.ts` is the only place that knows both.                                                                                                |
 
 ### KISS
 
@@ -181,23 +182,23 @@ hard-code version numbers in these docs.
 
 ### YAGNI: explicitly not built in v1
 
-| Not built | Why not now |
-|-----------|-------------|
-| Queue or ready endpoint | D1, D2 |
-| Persistence or restart recovery | D4 |
-| Persisted history, metrics endpoint, web dashboard | In-memory stats in the TUI, logs for history ([13](13-operator-tui.md)) |
-| Network-reachable operator API, config editing, runtime sensor masking | Safety and attack surface. The TUI is host-local only (D8) |
-| Closing barriers | Site hardware does it |
-| "Correct your position", "move back" and other prompts | Not requested. Port supports more clips later |
-| Three-sensor precursor / reversal logic | Stable-high on S2 is simpler and was proven in the reference's "sensor 2 only" mode |
-| Direction-aware sensor swapping | Not needed, see [02 §2](02-hardware.md) |
-| Network speakers, other LED protocols | One adapter each. Add when a site needs it |
-| Multi-weighbridge, multi-tenant | One controller per weighbridge |
-| Simulator mode with scripted sensors | Test fakes cover it. Revisit if site demos need it |
-| Mandatory authentication on `/vehicle-pass` | Kiosk cannot change and sends no token. The source-IP allow-list is enough |
-| `GET` cycle status or ready endpoint for ANPR | D1, D2. ANPR re-sends instead |
-| Repeating the "aage badho" prompt | Not requested. Revisit after commissioning (Q11) |
-| Sensor-watch warnings during weighing beyond "vehicle left" | The kiosk weighs; we only watch for an empty platform |
+| Not built                                                              | Why not now                                                                         |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Queue or ready endpoint                                                | D1, D2                                                                              |
+| Persistence or restart recovery                                        | D4                                                                                  |
+| Persisted history, metrics endpoint, web dashboard                     | In-memory stats in the TUI, logs for history ([13](13-operator-tui.md))             |
+| Network-reachable operator API, config editing, runtime sensor masking | Safety and attack surface. The TUI is host-local only (D8)                          |
+| Closing barriers                                                       | Site hardware does it                                                               |
+| "Correct your position", "move back" and other prompts                 | Not requested. Port supports more clips later                                       |
+| Three-sensor precursor / reversal logic                                | Stable-high on S2 is simpler and was proven in the reference's "sensor 2 only" mode |
+| Direction-aware sensor swapping                                        | Not needed, see [02 §2](02-hardware.md)                                             |
+| Network speakers, other LED protocols                                  | One adapter each. Add when a site needs it                                          |
+| Multi-weighbridge, multi-tenant                                        | One controller per weighbridge                                                      |
+| Simulator mode with scripted sensors                                   | Test fakes cover it. Revisit if site demos need it                                  |
+| Mandatory authentication on `/vehicle-pass`                            | Kiosk cannot change and sends no token. The source-IP allow-list is enough          |
+| `GET` cycle status or ready endpoint for ANPR                          | D1, D2. ANPR re-sends instead                                                       |
+| Repeating the "aage badho" prompt                                      | Not requested. Revisit after commissioning (Q11)                                    |
+| Sensor-watch warnings during weighing beyond "vehicle left"            | The kiosk weighs; we only watch for an empty platform                               |
 
 ## 9. Observability
 

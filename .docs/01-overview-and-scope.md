@@ -7,14 +7,14 @@ without human involvement in the normal case.
 
 ## 2. Actors
 
-| Actor | Role | Talks to the controller via |
-|-------|------|------------------------------|
-| **ANPR service** | Detects the vehicle, validates it with the backend, decides *which number* to use | `POST /api/v1/vehicles` (inbound) |
-| **Kiosk** (weighbridge terminal and ticket printer) | Receives the number, weighs, prints, reports back | Controller `POST`s to the kiosk URL (outbound); kiosk `POST`s `/vehicle-pass` (inbound) |
-| **ADAM I/O module** | Two relay outputs (barriers) and the position-sensor inputs | Modbus TCP (outbound) |
-| **LED signs** (left, right) | Show the vehicle number | Telnet text (outbound) |
-| **Speakers** (left, right) | Play "aage badho" | Default audio output of the Linux host, `aplay` (outbound) |
-| **Operator** (person on site) | Watches the controller, acts in an emergency | The TUI on the controller host, over a local Unix socket ([13](13-operator-tui.md)) |
+| Actor                                               | Role                                                                              | Talks to the controller via                                                             |
+| --------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **ANPR service**                                    | Detects the vehicle, validates it with the backend, decides _which number_ to use | `POST /api/v1/vehicles` (inbound)                                                       |
+| **Kiosk** (weighbridge terminal and ticket printer) | Receives the number, weighs, prints, reports back                                 | Controller `POST`s to the kiosk URL (outbound); kiosk `POST`s `/vehicle-pass` (inbound) |
+| **ADAM I/O module**                                 | Two relay outputs (barriers) and the position-sensor inputs                       | Modbus TCP (outbound)                                                                   |
+| **LED signs** (left, right)                         | Show the vehicle number                                                           | Telnet text (outbound)                                                                  |
+| **Speakers** (left, right)                          | Play "aage badho"                                                                 | Default audio output of the Linux host, `aplay` (outbound)                              |
+| **Operator** (person on site)                       | Watches the controller, acts in an emergency                                      | The TUI on the controller host, over a local Unix socket ([13](13-operator-tui.md))     |
 
 ### Who talks to whom (fixed rule)
 
@@ -54,33 +54,33 @@ ANPR ──► Controller ──► Kiosk
 
 ## 4. Out of scope (non-goals)
 
-| Not done here | Who does it |
-|---------------|-------------|
-| Camera capture, plate detection, OCR | ANPR |
-| Backend / trip validation, the "0000 default number" rule | ANPR |
-| Queueing of waiting vehicles | ANPR (it keeps retrying) |
-| Exposing "ready / busy" state | Nobody. ANPR learns it by trying |
-| Persistence, database, history, dashboard | Nobody in v1 |
-| Weight capture, ticket printing | Kiosk |
-| Closing barriers | The site's own barrier controller (ground loop / IR beam) |
+| Not done here                                              | Who does it                                                                                                         |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Camera capture, plate detection, OCR                       | ANPR                                                                                                                |
+| Backend / trip validation, the "0000 default number" rule  | ANPR                                                                                                                |
+| Queueing of waiting vehicles                               | ANPR (it keeps retrying)                                                                                            |
+| Exposing "ready / busy" state                              | Nobody. ANPR learns it by trying                                                                                    |
+| Persistence, database, history, dashboard                  | Nobody in v1                                                                                                        |
+| Weight capture, ticket printing                            | Kiosk                                                                                                               |
+| Closing barriers                                           | The site's own barrier controller (ground loop / IR beam)                                                           |
 | Network or web operator UI, remote access to the admin API | Nobody. The TUI is host-local only (D8). The site still needs its own manual or key-switch barrier release (see §8) |
-| Persisted history, charts beyond the last 200 cycles | Nobody. Use `docker logs` |
-| Reporting "aborted" back to ANPR | Nobody. ANPR keeps re-sending while the vehicle is in view ([05 §2](05-api-contracts.md)) |
-| Multi-weighbridge support | Nobody. One weighbridge per controller instance |
+| Persisted history, charts beyond the last 200 cycles       | Nobody. Use `docker logs`                                                                                           |
+| Reporting "aborted" back to ANPR                           | Nobody. ANPR keeps re-sending while the vehicle is in view ([05 §2](05-api-contracts.md))                           |
+| Multi-weighbridge support                                  | Nobody. One weighbridge per controller instance                                                                     |
 
 ## 5. Decisions already made (confirmed by the product owner)
 
-| ID | Decision |
-|----|----------|
-| D1 | The controller **does not queue**. ANPR keeps sending a vehicle. The controller accepts it only when ready and answers `409` otherwise. |
-| D2 | The controller **does not expose a ready state**. No `GET /ready`. `409` is the only signal. Keep it as dumb as possible. |
-| D3 | Speakers use the **default audio output of the Linux host**. The container gets `/dev/snd`. No device names are configured. |
-| D4 | **No persistence.** All state is in memory. A restart forgets everything. The platform sensors are the safety net (see [07](07-failure-modes.md)). |
-| D5 | **The kiosk does not change.** It calls `POST /vehicle-pass` with the vehicle number. The controller finds the active cycle by that number. |
-| D6 | Queue ordering across sides is **not relevant** to this service. |
-| D7 | Strict TypeScript on Node.js, Docker container, hardware only. Code follows SOLID, KISS, YAGNI. |
-| D8 | The operator **TUI runs on the controller host** (SSH or console) via `docker compose exec`, over a Unix socket. Not reachable from the LAN. |
-| D9 | The operator `HELD` flag is **not persisted**. A restart returns to `RUNNING`. |
+| ID  | Decision                                                                                                                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | The controller **does not queue**. ANPR keeps sending a vehicle. The controller accepts it only when ready and answers `409` otherwise.            |
+| D2  | The controller **does not expose a ready state**. No `GET /ready`. `409` is the only signal. Keep it as dumb as possible.                          |
+| D3  | Speakers use the **default audio output of the Linux host**. The container gets `/dev/snd`. No device names are configured.                        |
+| D4  | **No persistence.** All state is in memory. A restart forgets everything. The platform sensors are the safety net (see [07](07-failure-modes.md)). |
+| D5  | **The kiosk does not change.** It calls `POST /vehicle-pass` with the vehicle number. The controller finds the active cycle by that number.        |
+| D6  | Queue ordering across sides is **not relevant** to this service.                                                                                   |
+| D7  | Strict TypeScript on Node.js, Docker container, hardware only. Code follows SOLID, KISS, YAGNI.                                                    |
+| D8  | The operator **TUI runs on the controller host** (SSH or console) via `docker compose exec`, over a Unix socket. Not reachable from the LAN.       |
+| D9  | The operator `HELD` flag is **not persisted**. A restart returns to `RUNNING`.                                                                     |
 
 ## 6. How SOLID, KISS and YAGNI apply here
 
@@ -97,16 +97,16 @@ per-principle mapping are in [04-architecture.md](04-architecture.md).
 
 ## 7. Glossary
 
-| Term | Meaning |
-|------|---------|
-| **Side** | `LEFT` or `RIGHT`. The side the vehicle **arrives from**. |
-| **Entry side / exit side** | Entry = the side given by ANPR. Exit = the opposite side. |
-| **Cycle** | One weighment of one vehicle, from admission to release. |
-| **Lock** | The single `activeCycle` slot. Free = no cycle running. |
-| **Platform clear** | Every *enabled* position sensor reads low. |
-| **Positioned** | The middle sensor stays high for `cycle.positionStableMs`. |
-| **Vehicle number** | The string ANPR sends. Shown as given on the LED and kiosk. Compared in normalised form. |
-| **Abort** | A cycle ends early. The lock is always released. Barriers are never closed by us. |
+| Term                       | Meaning                                                                                  |
+| -------------------------- | ---------------------------------------------------------------------------------------- |
+| **Side**                   | `LEFT` or `RIGHT`. The side the vehicle **arrives from**.                                |
+| **Entry side / exit side** | Entry = the side given by ANPR. Exit = the opposite side.                                |
+| **Cycle**                  | One weighment of one vehicle, from admission to release.                                 |
+| **Lock**                   | The single `activeCycle` slot. Free = no cycle running.                                  |
+| **Platform clear**         | Every _enabled_ position sensor reads low.                                               |
+| **Positioned**             | The middle sensor stays high for `cycle.positionStableMs`.                               |
+| **Vehicle number**         | The string ANPR sends. Shown as given on the LED and kiosk. Compared in normalised form. |
+| **Abort**                  | A cycle ends early. The lock is always released. Barriers are never closed by us.        |
 
 ## 8. Success criteria
 

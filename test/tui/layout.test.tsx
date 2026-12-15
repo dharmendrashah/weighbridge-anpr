@@ -134,6 +134,46 @@ describe('plain messages', () => {
     );
   });
 
+  it('shows the watchman problems in plain words, once', () => {
+    const problem = (kind: string, level: 'stop' | 'check', message: string) => ({
+      id: kind,
+      kind,
+      side: null,
+      level,
+      sinceMs: 1000,
+      header: 'WB-01 · GATE',
+      what: 'x',
+      means: 'x',
+      todo: 'x',
+      message,
+      details: 'x',
+    });
+    const notes = attention(
+      {
+        ...STATUS,
+        cycle: null,
+        watchman: [
+          problem('kiosk', 'stop', 'The kiosk computer is not answering.'),
+          problem('led', 'check', 'The left sign cannot be reached.'),
+          problem('adam', 'stop', 'The gate box is not answering.'),
+        ],
+      },
+      null,
+    );
+    expect(notes).toContainEqual({ level: 'error', text: 'The kiosk computer is not answering.' });
+    expect(notes).toContainEqual({ level: 'warn', text: 'The left sign cannot be reached.' });
+    expect(notes.map((n) => n.text)).not.toContain('The gate box is not answering.');
+  });
+
+  it('says the booms must stay off while an end sensor is ignored', () => {
+    const notes = attention(
+      { ...STATUS, cycle: null, sensors: { ...STATUS.sensors, faulty: ['S3'] } },
+      null,
+    ).map((n) => n.text);
+    expect(notes.join('\n')).toContain('S3 is being IGNORED');
+    expect(notes.join('\n')).toContain('Booms must stay OFF');
+  });
+
   it('no message at all when everything is fine', () => {
     const allLow: AdminStatus['sensors'] = {
       ...STATUS.sensors,

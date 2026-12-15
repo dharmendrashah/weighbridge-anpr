@@ -19,6 +19,7 @@ import type { AudioPlayer } from './application/ports/audio-player.js';
 import type { Clock } from './application/ports/clock.js';
 import type { LedDisplay } from './application/ports/led-display.js';
 import { StatusService } from './application/status-service.js';
+import { Watchman } from './application/watchman.js';
 import type { Side } from './domain/side.js';
 import { createAdminServer, listenOnSocket } from './infrastructure/admin/admin-server.js';
 import { AdamBarrier } from './infrastructure/adam/adam-barrier.js';
@@ -29,6 +30,8 @@ import type { AppConfig } from './infrastructure/config/schema.js';
 import { maskSecrets } from './infrastructure/config/load-config.js';
 import { DisabledLed, TelnetLed } from './infrastructure/led/telnet-led.js';
 import { createPublicServer } from './infrastructure/http/public-server.js';
+import { WhatsAppNotifier } from './infrastructure/notify/whatsapp-notifier.js';
+import { inWindow, minutesOfDay, parseClock } from './infrastructure/local-time.js';
 import { tcpReachable } from './infrastructure/tcp-reachable.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { EventRing } from './infrastructure/logging/event-ring.js';
@@ -152,6 +155,28 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     observer: metrics,
   });
   hasRunningCycle = () => coordinator.hasRunningCycle();
+  const quiet = config.watchman.quietHours;
+  const watchman = config.watchman.enabled
+    ? new Watchman({
+        clock,
+        logger,
+        metrics,
+        quarantine: sensors,
+        hasRunningCycle: () => coordinator.hasRunningCycle(),
+        inQuietHours: () =>
+          quiet !== null &&
+          inWindow(
+            minutesOfDay(new Date(clock.wallIso()), quiet.timeZone),
+            parseClock(quiet.from),
+            parseClock(quiet.to),
+          ),
+        weighbridgeId: config.weighbridgeId,
+        config: config.watchman,
+        ...(config.watchman.whatsapp === null
+          ? {}
+          : { notifier: new WhatsAppNotifier(config.watchman.whatsapp, logger) }),
+      })
+    : null;
   const operator = new OperatorService({ coordinator, ...ports, logger });
   const status = new StatusService({
     coordinator,
@@ -159,6 +184,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     metrics,
     sensors: meteredSensors,
     quarantine: sensors,
+    watchman,
     clock,
     weighbridgeId: config.weighbridgeId,
     version: VERSION,
@@ -254,6 +280,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
       monitor = Promise.all([
         idleMonitor.run(monitorStop.signal),
         deviceProbe.run(monitorStop.signal),
+        watchman?.run(monitorStop.signal) ?? Promise.resolve(),
       ]).then(() => undefined);
       await publicApp.listen({ host: config.http.host, port: config.http.port });
       await listenOnSocket(adminApp, socketPath);

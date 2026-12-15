@@ -39,27 +39,27 @@ same instant. "Free" is not a state, it is `activeCycle = null`.
 
 Checks run in this order. The first failing check decides.
 
-| # | Check | Result |
-|---|-------|--------|
-| 0 | Process is shutting down | `503` |
-| 1 | Bearer token valid (done in an `onRequest` hook, before the body is parsed) | else `401` |
-| 2 | Body valid (`vehicleNumber` non-empty, `side` is `LEFT` or `RIGHT`) | else `400` |
-| 3 | There is an active cycle | see the sub-table below |
-| 3b | An operator has put admissions on **hold** ([13](13-operator-tui.md)). Reached only with no active cycle, so an idempotent `202` and a late pass still work while held | else `409` (`held`) |
-| 4 | `BarrierController.isSafe()`: no coil is possibly still energised (always false until the boot reset has succeeded, see §5) | else `409` (`relay_unsafe`) |
-| 5 | `cycle.cooldownAfterReleaseS` has passed since `lastReleaseAt` | else `409` (`cooldown`) |
-| 6 | The number is not a placeholder **and** not in the recent-vehicles window (`cycle.recentVehicleWindowS`) | else `409` (`recent`) |
-| 7 | **Reserve the lock** (synchronous, state `ADMITTING`), then run the admission sensor check (below) | fail: release the reservation, `409` |
-| 8 | Respond `202 {cycleId}` and start the cycle in the background | — |
+| #   | Check                                                                                                                                                                  | Result                               |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| 0   | Process is shutting down                                                                                                                                               | `503`                                |
+| 1   | Bearer token valid (done in an `onRequest` hook, before the body is parsed)                                                                                            | else `401`                           |
+| 2   | Body valid (`vehicleNumber` non-empty, `side` is `LEFT` or `RIGHT`)                                                                                                    | else `400`                           |
+| 3   | There is an active cycle                                                                                                                                               | see the sub-table below              |
+| 3b  | An operator has put admissions on **hold** ([13](13-operator-tui.md)). Reached only with no active cycle, so an idempotent `202` and a late pass still work while held | else `409` (`held`)                  |
+| 4   | `BarrierController.isSafe()`: no coil is possibly still energised (always false until the boot reset has succeeded, see §5)                                            | else `409` (`relay_unsafe`)          |
+| 5   | `cycle.cooldownAfterReleaseS` has passed since `lastReleaseAt`                                                                                                         | else `409` (`cooldown`)              |
+| 6   | The number is not a placeholder **and** not in the recent-vehicles window (`cycle.recentVehicleWindowS`)                                                               | else `409` (`recent`)                |
+| 7   | **Reserve the lock** (synchronous, state `ADMITTING`), then run the admission sensor check (below)                                                                     | fail: release the reservation, `409` |
+| 8   | Respond `202 {cycleId}` and start the cycle in the background                                                                                                          | —                                    |
 
 Check 3 in detail (an active cycle exists):
 
-| Active cycle state | Request | Result |
-|--------------------|---------|--------|
-| `ADMITTING` | anything | `409` (`admitting`). Never `202`: the cycle might still be rejected |
-| any later state | same normalised number, same `side`, number is **not** a placeholder | `202` with the same `cycleId` (idempotent retry) |
-| any later state | same number, other `side` | `409` (`side_mismatch`), warn log |
-| any later state | different number, or a placeholder number | `409` (`busy`) |
+| Active cycle state | Request                                                              | Result                                                              |
+| ------------------ | -------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `ADMITTING`        | anything                                                             | `409` (`admitting`). Never `202`: the cycle might still be rejected |
+| any later state    | same normalised number, same `side`, number is **not** a placeholder | `202` with the same `cycleId` (idempotent retry)                    |
+| any later state    | same number, other `side`                                            | `409` (`side_mismatch`), warn log                                   |
+| any later state    | different number, or a placeholder number                            | `409` (`busy`)                                                      |
 
 **Admission sensor check** (inside check 7):
 
@@ -80,7 +80,7 @@ Why the order matters:
 - Check 3 comes first so a lost `202`, followed by an ANPR retry, does not look
   like a second vehicle. An `ADMITTING` cycle never gets the idempotent `202`,
   because a retry could be told "accepted" for a cycle that is then rejected.
-- Check 7 reserves the lock *before* the async sensor read. Otherwise two
+- Check 7 reserves the lock _before_ the async sensor read. Otherwise two
   requests could both pass the sensor check.
 - The `409` body never says why. The reason goes to the log. ANPR only needs to
   know "not now" (D2).
@@ -95,13 +95,13 @@ second cycle. See [11](11-open-questions.md) (Q6).
 
 ## 3. Timers: when each one starts
 
-| Timer | Starts when | Ends when | On expiry |
-|-------|-------------|-----------|-----------|
-| `cycle.positionTimeoutS` | step 1 is done (entry barrier pulse acknowledged) | S2 stable-high | Abort `position_timeout` |
-| `cycle.positionStableMs` | S2 first reads `high` | S2 has read `high` in every sample for this long | — |
-| `cycle.weighmentTimeoutS` | the **first** kiosk push attempt starts (step 3) | a `vehicle pass` or `vehicle failed` arrives | Abort `weighment_timeout` |
-| `cycle.clearTimeoutS` | step 5 is done (exit barrier pulse acknowledged) | all enabled sensors stable-low | Log `clear_timeout`, **release anyway** |
-| `cycle.clearStableMs` | the first sample where all enabled sensors are `low` | all samples stay `low` for this long | — |
+| Timer                     | Starts when                                          | Ends when                                        | On expiry                               |
+| ------------------------- | ---------------------------------------------------- | ------------------------------------------------ | --------------------------------------- |
+| `cycle.positionTimeoutS`  | step 1 is done (entry barrier pulse acknowledged)    | S2 stable-high                                   | Abort `position_timeout`                |
+| `cycle.positionStableMs`  | S2 first reads `high`                                | S2 has read `high` in every sample for this long | —                                       |
+| `cycle.weighmentTimeoutS` | the **first** kiosk push attempt starts (step 3)     | a `vehicle pass` or `vehicle failed` arrives     | Abort `weighment_timeout`               |
+| `cycle.clearTimeoutS`     | step 5 is done (exit barrier pulse acknowledged)     | all enabled sensors stable-low                   | Log `clear_timeout`, **release anyway** |
+| `cycle.clearStableMs`     | the first sample where all enabled sensors are `low` | all samples stay `low` for this long             | —                                       |
 
 `StableCondition` rules (one class, used everywhere a "stable for N ms" test
 exists, including `cycle.admissionClearMs`):
@@ -120,15 +120,15 @@ exists, including `cycle.admissionClearMs`):
 `Abort` = go to section 6. All timings are config keys
 ([06](06-configuration.md)).
 
-| # | State | Action | Done when | On failure |
-|---|-------|--------|-----------|------------|
-| 1 | `OPENING_ENTRY` | `BarrierController.open(side)`. Then fire **detached** (not awaited): LED `show(side, number)` and speaker `play(side, MOVE_FORWARD)` | Relay ON, pulse, OFF acknowledged | `fault` → Abort `entry_barrier_fault`. LED and speaker failures: warn, continue |
-| 2 | `AWAITING_POSITION` | Poll sensors. Feed S2 `high` into a `StableCondition`. Also watch for "vehicle left" (see notes) | S2 stable-high for `positionStableMs` | `positionTimeoutS` → Abort `position_timeout`. Vehicle left → Abort `vehicle_left` |
-| 3 | `SENDING_TO_KIOSK` | Open the weighment slot, then `POST` the number to the kiosk. Up to `kiosk.retryAttempts` **total attempts**, each `kiosk.timeoutMs`, wait `attempt × kiosk.retryBackoffMs` between them | HTTP 200, or the slot resolves | All attempts failed and no callback seen → Abort `kiosk_unreachable` |
-| 4 | `AWAITING_WEIGHMENT` | Wait for the slot. Watch the sensors for "vehicle left" | `vehicle pass` received | `vehicle failed` → Abort `weighment_failed`. `weighmentTimeoutS` → Abort `weighment_timeout`. Vehicle left → Abort `vehicle_left` |
-| 5 | `OPENING_EXIT` | Read the sensors once. If **all** are `low`, Abort `vehicle_left`. Otherwise (`high` or `unknown`) `open(opposite(side))` | Relay ON, pulse, OFF acknowledged | `fault` → Abort `exit_barrier_fault` |
-| 6 | `AWAITING_CLEAR` | Poll sensors. Feed "all enabled sensors low" into a `StableCondition` | All low for `clearStableMs` | `clearTimeoutS` → log `clear_timeout` at **error**, continue to release |
-| 7 | `COMPLETED` | Release (see §6): log, free the lock, write `lastReleaseAt`, add the number to the recent list, then fire the LED clear detached | — | — |
+| #   | State                | Action                                                                                                                                                                                   | Done when                             | On failure                                                                                                                        |
+| --- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `OPENING_ENTRY`      | `BarrierController.open(side)`. Then fire **detached** (not awaited): LED `show(side, number)` and speaker `play(side, MOVE_FORWARD)`                                                    | Relay ON, pulse, OFF acknowledged     | `fault` → Abort `entry_barrier_fault`. LED and speaker failures: warn, continue                                                   |
+| 2   | `AWAITING_POSITION`  | Poll sensors. Feed S2 `high` into a `StableCondition`. Also watch for "vehicle left" (see notes)                                                                                         | S2 stable-high for `positionStableMs` | `positionTimeoutS` → Abort `position_timeout`. Vehicle left → Abort `vehicle_left`                                                |
+| 3   | `SENDING_TO_KIOSK`   | Open the weighment slot, then `POST` the number to the kiosk. Up to `kiosk.retryAttempts` **total attempts**, each `kiosk.timeoutMs`, wait `attempt × kiosk.retryBackoffMs` between them | HTTP 200, or the slot resolves        | All attempts failed and no callback seen → Abort `kiosk_unreachable`                                                              |
+| 4   | `AWAITING_WEIGHMENT` | Wait for the slot. Watch the sensors for "vehicle left"                                                                                                                                  | `vehicle pass` received               | `vehicle failed` → Abort `weighment_failed`. `weighmentTimeoutS` → Abort `weighment_timeout`. Vehicle left → Abort `vehicle_left` |
+| 5   | `OPENING_EXIT`       | Read the sensors once. If **all** are `low`, Abort `vehicle_left`. Otherwise (`high` or `unknown`) `open(opposite(side))`                                                                | Relay ON, pulse, OFF acknowledged     | `fault` → Abort `exit_barrier_fault`                                                                                              |
+| 6   | `AWAITING_CLEAR`     | Poll sensors. Feed "all enabled sensors low" into a `StableCondition`                                                                                                                    | All low for `clearStableMs`           | `clearTimeoutS` → log `clear_timeout` at **error**, continue to release                                                           |
+| 7   | `COMPLETED`          | Release (see §6): log, free the lock, write `lastReleaseAt`, add the number to the recent list, then fire the LED clear detached                                                         | —                                     | —                                                                                                                                 |
 
 Notes:
 
@@ -285,18 +285,18 @@ Rules, in order:
 
 ## 9. Timing at a glance (defaults)
 
-| Phase | Typical | Limit |
-|-------|---------|-------|
-| Admission sensor check | about 1 s | `admissionClearMs + adam.timeoutMs` |
-| Barrier pulse | 2 s | `adam.retryAttempts` |
-| Drive onto platform and stop | driver dependent | 180 s |
-| Stable-high on S2 | 5 s | — |
-| Kiosk push | < 1 s | 3 attempts × 5 s |
-| Weighing and printing | kiosk dependent | 300 s from the first push |
-| Exit barrier to platform clear | driver dependent | 120 s |
-| Clear stable | 3 s | — |
-| Cooldown | 10 s | — |
-| Late-pass window | — | 900 s |
+| Phase                          | Typical          | Limit                               |
+| ------------------------------ | ---------------- | ----------------------------------- |
+| Admission sensor check         | about 1 s        | `admissionClearMs + adam.timeoutMs` |
+| Barrier pulse                  | 2 s              | `adam.retryAttempts`                |
+| Drive onto platform and stop   | driver dependent | 180 s                               |
+| Stable-high on S2              | 5 s              | —                                   |
+| Kiosk push                     | < 1 s            | 3 attempts × 5 s                    |
+| Weighing and printing          | kiosk dependent  | 300 s from the first push           |
+| Exit barrier to platform clear | driver dependent | 120 s                               |
+| Clear stable                   | 3 s              | —                                   |
+| Cooldown                       | 10 s             | —                                   |
+| Late-pass window               | —                | 900 s                               |
 
 ## 10. What the log must show for one cycle
 

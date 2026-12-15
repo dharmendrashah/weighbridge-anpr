@@ -7,6 +7,7 @@ import type {
 } from './cycle-coordinator.js';
 import type { MeteredSensors } from './metered.js';
 import type { QuarantineSensors } from './quarantine-sensors.js';
+import type { WatchedProblem, Watchman } from './watchman.js';
 import type { DeviceKey, Metrics } from './metrics.js';
 import type { BarrierController } from './ports/barrier-controller.js';
 import type { Clock } from './ports/clock.js';
@@ -43,6 +44,7 @@ export interface StatusSnapshot {
   readonly guards: GuardsInfo & {
     readonly lastAbort: { readonly reason: string; readonly ageMs: number } | null;
   };
+  readonly watchman: readonly WatchedProblem[];
   readonly devices: {
     readonly barrier: Readonly<Record<Side, 'idle' | 'pulsing'>>;
     readonly led: Readonly<Record<Side, DeviceSummary | null>>;
@@ -64,6 +66,7 @@ export class StatusService {
       metrics: Metrics;
       sensors: MeteredSensors;
       quarantine: QuarantineSensors;
+      watchman: Watchman | null;
       clock: Clock;
       weighbridgeId: string;
       version: string;
@@ -123,6 +126,7 @@ export class StatusService {
         suspect: this.d.quarantine.suspectLabels(),
       },
       cycle: coordinator.activeInfo(),
+      watchman: this.d.watchman?.problems() ?? [],
       guards: { ...coordinator.guardsInfo(), lastAbort: metrics.lastAbort() },
       devices: {
         barrier: {

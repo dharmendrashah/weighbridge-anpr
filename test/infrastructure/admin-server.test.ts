@@ -57,6 +57,18 @@ describe('read endpoints', () => {
     });
   });
 
+  it('status lists the watchman problems', async () => {
+    const { h, call } = setup();
+    expect(statusSchema.parse((await call('GET', '/admin/status')).json()).watchman).toEqual([]);
+    h.metrics.device('kiosk', false, 10, 'offline');
+    await h.clock.advance(61_000);
+    h.metrics.device('kiosk', false, 10, 'offline');
+    h.watched.tick();
+    const status = statusSchema.parse((await call('GET', '/admin/status')).json());
+    expect(status.watchman).toHaveLength(1);
+    expect(status.watchman[0]).toMatchObject({ kind: 'kiosk', level: 'stop' });
+  });
+
   it('status shows the cycle, deadline and sensors while weighing', async () => {
     const { call, h } = setup();
     const id = await weighing(h);

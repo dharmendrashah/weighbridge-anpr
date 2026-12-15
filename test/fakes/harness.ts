@@ -9,6 +9,8 @@ import {
   MeteredSensors,
 } from '../../src/application/metered.js';
 import { Metrics } from '../../src/application/metrics.js';
+import { Watchman, type WatchmanConfig } from '../../src/application/watchman.js';
+import type { Notifier } from '../../src/application/ports/notifier.js';
 import { QuarantineSensors } from '../../src/application/quarantine-sensors.js';
 import { OperatorService } from '../../src/application/operator-service.js';
 import { StatusService } from '../../src/application/status-service.js';
@@ -79,6 +81,37 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
     observer: metrics,
   });
   hasRunningCycle = () => coordinator.hasRunningCycle();
+  const sent: string[] = [];
+  const notifier: Notifier = {
+    send(text) {
+      sent.push(text);
+      return Promise.resolve('ok');
+    },
+  };
+  let quiet = false;
+  const watchman = (over: Partial<WatchmanConfig> = {}, withNotifier = true): Watchman =>
+    new Watchman({
+      clock,
+      logger,
+      metrics,
+      quarantine,
+      hasRunningCycle: () => coordinator.hasRunningCycle(),
+      inQuietHours: () => quiet,
+      weighbridgeId: 'WB-TEST',
+      config: {
+        intervalS: 30,
+        deviceDownAfterS: 60,
+        clearAfterS: 30,
+        sensorStuckS: 900,
+        refusedAfterS: 600,
+        noVehicleAfterS: 10_800,
+        reminderEveryS: 1800,
+        ...over,
+      },
+      ...(withNotifier ? { notifier } : {}),
+    });
+
+  const watched = watchman({}, false);
   const operator = new OperatorService({ coordinator, ...metered, logger });
   const status = new StatusService({
     coordinator,
@@ -86,6 +119,7 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
     metrics,
     sensors: metered.sensors,
     quarantine,
+    watchman: watched,
     clock,
     weighbridgeId: 'WB-TEST',
     version: '0.0.0-test',
@@ -99,6 +133,12 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
   };
 
   return {
+    sent,
+    watched,
+    setQuiet(value: boolean): void {
+      quiet = value;
+    },
+    watchman,
     config,
     clock,
     sensors,

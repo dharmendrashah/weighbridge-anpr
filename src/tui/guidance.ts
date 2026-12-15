@@ -75,6 +75,9 @@ export const REJECT_TEXT: Record<string, string> = {
 
 export const abortText = (reason: string): string => ABORT_TEXT[reason] ?? reason;
 
+/** A stuck-looking end sensor is only worth a note after this long. */
+const SUSPECT_NOTE_S = 300;
+
 /** What the operator should look at first, most urgent first. */
 export function attention(status: AdminStatus, problem: string | null): Note[] {
   const notes: Note[] = [];
@@ -104,11 +107,15 @@ export function attention(status: AdminStatus, problem: string | null): Note[] {
       `${sensor} is being IGNORED: it stayed HIGH with no truck. Booms must stay OFF. Repair the sensor.`,
     );
   }
-  for (const s of status.sensors.suspect) {
+  for (const s of status.sensors.suspect.filter((x) => x.highForS >= SUSPECT_NOTE_S)) {
     add(
       'warn',
       `${s.sensor} has read HIGH for ${age(s.highForS * 1000)} with no truck: check or clean it.`,
     );
+  }
+  for (const p of status.watchman) {
+    if (p.kind === 'adam' || p.kind === 'end_stuck') continue;
+    add(p.level === 'stop' ? 'error' : 'warn', p.message);
   }
   if (status.mode === 'HELD')
     add('warn', 'Admissions are on HOLD: the ANPR is refused. Press H to resume.');

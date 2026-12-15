@@ -116,16 +116,18 @@ operator is told to look and to keep the booms down.
 Schema is strict, so an old image crash-loops on these keys: deploy the image first,
 then add keys. Rollback: remove the keys, then roll the image back (15 §1).
 
-## 8. Decisions for the owner
+## 8. Decisions (answered by the owner)
 
-1. **Phone or chat alert.** Do you want a message pushed outside the site (WhatsApp,
-   Telegram, e-mail, or a web address we post to)? It needs a channel and a secret,
-   so it is **not** in release W. Release W gives the TUI, the command, the status
-   field and the log, which are enough for an operator at the bridge.
-2. **Site hours.** What time zone and hours should `no_vehicle` stay quiet in?
-3. **"Via this command".** I read it as: the message reaches the operator through the
-   TUI and through `wb-controller watchman`, in the plain words of §5. Tell me if you
-   meant another command.
+1. **Phone alert: yes, WhatsApp.** The controller posts one template message to the
+   Tracy gateway (`watchman.whatsapp`: `gatewayUrl`, `contentSid`, `phoneNumbers`).
+   The text goes in template variable `1`. It is best effort: a failed post is logged
+   (`whatsapp_rejected`, `whatsapp_error`, `watchman_push_failed`) and never touches a
+   cycle. At most 20 pushes an hour. Off unless the block is set. The three values are
+   masked in the boot log.
+2. **Quiet hours.** `no_vehicle` stays quiet from 00:00 to 06:00 Oman time
+   (`Asia/Muscat`, UTC+4). It restarts its 3 h clock when quiet hours end.
+3. **Channels.** TUI, `wb-controller watchman`, `status.watchman`, the log lines, and
+   the WhatsApp push.
 
 ## 9. Build plan (release W, 0.4.8)
 

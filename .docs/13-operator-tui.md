@@ -10,10 +10,10 @@ Diagrams: draw.io page 8 (screen layout), page 9 (action flow), page 7
 
 Decisions confirmed by the product owner:
 
-| ID | Decision |
-|----|----------|
-| D8 | The TUI runs **on the controller host** (SSH or console) through `docker compose exec`. It is not reachable from the LAN. |
-| D9 | The `HELD` flag is **not persisted**. A restart returns to `RUNNING` (D4 holds). The boot log says so. |
+| ID  | Decision                                                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------- |
+| D8  | The TUI runs **on the controller host** (SSH or console) through `docker compose exec`. It is not reachable from the LAN. |
+| D9  | The `HELD` flag is **not persisted**. A restart returns to `RUNNING` (D4 holds). The boot log says so.                    |
 
 ## 1. Shape of the solution
 
@@ -80,17 +80,17 @@ Minimum terminal size 100 × 30. Below that the TUI shows "terminal too small".
 
 ### Panes
 
-| Pane | Shows | Source |
-|------|-------|--------|
-| Header | `weighbridgeId`, mode `RUNNING` / `HELD` (red) / `SHUTTING_DOWN`, ADAM online or offline, relays safe or **pending OFF** (red, with the coils), uptime, wall clock, `DISCONNECTED` banner | status |
-| Cycle | Always four lines. Running: state, side, vehicle number; the state in words; elapsed, the **active deadline and its time left** (to stop, to weigh, to leave), kiosk push attempt; step bar. Idle: `No cycle running`, **`VEHICLE ON THE PLATFORM (S3 high 10m)`** (yellow) when any position sensor is high, otherwise "Platform clear" or "Platform state unknown"; what the controller is waiting for (ANPR, cooldown, hold); the last abort in words | status |
-| Messages | Plain-language problems with what to do, most urgent first (see §2.2). Not drawn when nothing needs attention. If they do not fit, the last line says "… and N more" | status |
-| Sensors | S1, S2, S3 each `high` / `low` / `unknown` with the time since the last change, plus the age of the read. `unknown` is yellow, never drawn as low | status |
-| Devices | Barrier per side (idle or pulsing), LED and audio per side (last result and age), kiosk (last push result and age) | status |
-| Guards | Cooldown remaining, recent list (number and time left), late-pass memory (number, time left) | status |
-| Performance | Counts, abort reasons, admission counters, averages and p95 per phase, last 10 cycles with a detail view (`Enter`) | stats |
-| Events | The latest log events told in words (an unknown event stays raw), colour by level, filterable by level, event name, field value or the words shown (case does not matter), pausable. The result of the last action is shown on the title line | events |
-| Action bar | Keys. A key is greyed when the current state does not allow it (the server is still the authority) | status |
+| Pane        | Shows                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Source |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| Header      | `weighbridgeId`, mode `RUNNING` / `HELD` (red) / `SHUTTING_DOWN`, ADAM online or offline, relays safe or **pending OFF** (red, with the coils), uptime, wall clock, `DISCONNECTED` banner                                                                                                                                                                                                                                                                | status |
+| Cycle       | Always four lines. Running: state, side, vehicle number; the state in words; elapsed, the **active deadline and its time left** (to stop, to weigh, to leave), kiosk push attempt; step bar. Idle: `No cycle running`, **`VEHICLE ON THE PLATFORM (S3 high 10m)`** (yellow) when any position sensor is high, otherwise "Platform clear" or "Platform state unknown"; what the controller is waiting for (ANPR, cooldown, hold); the last abort in words | status |
+| Messages    | Plain-language problems with what to do, most urgent first (see §2.2). Includes the watchman problems from `status.watchman` ([16](16-watchman.md)) and a note that the booms must stay off while an end sensor is ignored. Not drawn when nothing needs attention. If they do not fit, the last line says "… and N more"                                                                                                                                | status |
+| Sensors     | S1, S2, S3 each `high` / `low` / `unknown` with the time since the last change, plus the age of the read. `unknown` is yellow, never drawn as low                                                                                                                                                                                                                                                                                                        | status |
+| Devices     | Barrier per side (idle or pulsing), LED and audio per side (last result and age), kiosk (last push result and age)                                                                                                                                                                                                                                                                                                                                       | status |
+| Guards      | Cooldown remaining, recent list (number and time left), late-pass memory (number, time left)                                                                                                                                                                                                                                                                                                                                                             | status |
+| Performance | Counts, abort reasons, admission counters, averages and p95 per phase, last 10 cycles with a detail view (`Enter`)                                                                                                                                                                                                                                                                                                                                       | stats  |
+| Events      | The latest log events told in words (an unknown event stays raw), colour by level, filterable by level, event name, field value or the words shown (case does not matter), pausable. The result of the last action is shown on the title line                                                                                                                                                                                                            | events |
+| Action bar  | Keys. A key is greyed when the current state does not allow it (the server is still the authority)                                                                                                                                                                                                                                                                                                                                                       | status |
 
 ### 2.1 Layout rules (the terminal has a fixed height)
 
@@ -120,14 +120,14 @@ has a sentence, so an abort reads `Cycle STOPPED for MH12AB1234 after 161 s:
 the truck left before weighing`. Only an event that has no sentence is shown
 raw. Examples:
 
-| Situation | Message |
-|-----------|---------|
-| ADAM offline | ADAM unreachable: check its power and network cable. Sensors and barriers are down. |
-| Relay guard on | A barrier relay may still be ON (16). New trucks are refused. Press K to force it OFF. |
-| Vehicle on the platform, idle | Vehicle on the platform (S3): new trucks are refused until it leaves. |
-| Same, over 2 minutes | S3 has read HIGH for 10m with no cycle. If the platform is empty, check or clean the sensor. |
-| LED, speaker or kiosk failed | RIGHT LED sign did not answer (4s ago): check its power, cable and IP. Press T to test. |
-| Controller not reachable | Lost contact with the controller: what is shown is the last data received. |
+| Situation                     | Message                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------- |
+| ADAM offline                  | ADAM unreachable: check its power and network cable. Sensors and barriers are down.          |
+| Relay guard on                | A barrier relay may still be ON (16). New trucks are refused. Press K to force it OFF.       |
+| Vehicle on the platform, idle | Vehicle on the platform (S3): new trucks are refused until it leaves.                        |
+| Same, over 2 minutes          | S3 has read HIGH for 10m with no cycle. If the platform is empty, check or clean the sensor. |
+| LED, speaker or kiosk failed  | RIGHT LED sign did not answer (4s ago): check its power, cable and IP. Press T to test.      |
+| Controller not reachable      | Lost contact with the controller: what is shown is the last data received.                   |
 
 The message never claims more than the controller reported: "did not answer"
 for a failed TCP connect, never "is broken".
@@ -153,20 +153,20 @@ Every action asks for confirmation. `y` confirms, anything else cancels. A
 destructive action asks for a typed word. Every action is logged as
 `operator_action` with `{action, operator, args, result, cycleId}`.
 
-| Key | Action | Rules |
-|-----|--------|-------|
-| `L` / `R` | **Open the left / right barrier** (one pulse) | Allowed at any time, including during a cycle. It does **not** take the cycle lock. Pulses on the same coil are serialised, a second request waits for the first. The sensors still gate the next admission. |
-| `B` | **Open both barriers** | Two pulses one after the other, with a result for each. |
-| `X` | **Reset cycle** | Aborts the active cycle with reason `operator_reset`: log, free the lock, fire the entry LED clear. **Never moves a barrier.** Does **not** write `lastReleaseAt`, so the next vehicle is not delayed by the cooldown (the sensors still gate it). Does not add the number to the recent list. A pulse in progress finishes first. It does **not** store late-pass memory (the operator decided, so no automatic release follows). During `ADMITTING` the answer is `409 admitting` (that state lasts about 3 s at most). |
-| `F` | **Force finish** | Valid in `AWAITING_POSITION`, `SENDING_TO_KIOSK`, `AWAITING_WEIGHMENT`. Skips the remaining waits and runs steps 5–7 ([03 §4](03-cycle-flow.md)) with the "platform empty" check turned off. The cycle completes, so the number **is** added to the recent list (it stops a rear-plate ghost). Needs the typed word `FORCE`, because the truck leaves unweighed. Logged as `operator_forced`. |
-| `E` | **EMERGENCY** | One server-side macro, so it finishes even if the TUI dies: (1) set `HELD`; (2) reset the active cycle (if it is in `ADMITTING`, wait for it first); (3) open **both** barriers. Red dialog, confirm with `y`. |
-| `H` | **Hold / resume** admissions | While held, ANPR gets `409` (internal reason `held`). A running cycle finishes normally. A retry for the active vehicle still gets its idempotent `202`. A late pass still works. The state is **not** persisted (D9). |
-| `K` | **Force both relays OFF** | Puts both coils in `pendingOff`. The relay guard writes OFF until each is acknowledged. The header shows "pending OFF" until then. A pulse in progress is cut short. |
-| `G` | **Reset guards** | Clears the cooldown and the recent list. A second prompt offers to clear the late-pass memory too. Warns that clearing it removes the automatic way out for a trapped truck. |
-| `T` | **LED: write text or clear**, per side | Up to 30 characters, trimmed. Low risk. A running cycle's own `clear` will blank it again at release. |
-| `S` | **Play the "aage badho" prompt**, per side | Checks the speaker. |
-| `/`, `P`, `Enter`, `?` | Filter the log, pause the log, open the cycle detail, help | Read-only. |
-| `Q` | Quit | Does nothing to the controller. |
+| Key                    | Action                                                     | Rules                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `L` / `R`              | **Open the left / right barrier** (one pulse)              | Allowed at any time, including during a cycle. It does **not** take the cycle lock. Pulses on the same coil are serialised, a second request waits for the first. The sensors still gate the next admission.                                                                                                                                                                                                                                                                                                              |
+| `B`                    | **Open both barriers**                                     | Two pulses one after the other, with a result for each.                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `X`                    | **Reset cycle**                                            | Aborts the active cycle with reason `operator_reset`: log, free the lock, fire the entry LED clear. **Never moves a barrier.** Does **not** write `lastReleaseAt`, so the next vehicle is not delayed by the cooldown (the sensors still gate it). Does not add the number to the recent list. A pulse in progress finishes first. It does **not** store late-pass memory (the operator decided, so no automatic release follows). During `ADMITTING` the answer is `409 admitting` (that state lasts about 3 s at most). |
+| `F`                    | **Force finish**                                           | Valid in `AWAITING_POSITION`, `SENDING_TO_KIOSK`, `AWAITING_WEIGHMENT`. Skips the remaining waits and runs steps 5–7 ([03 §4](03-cycle-flow.md)) with the "platform empty" check turned off. The cycle completes, so the number **is** added to the recent list (it stops a rear-plate ghost). Needs the typed word `FORCE`, because the truck leaves unweighed. Logged as `operator_forced`.                                                                                                                             |
+| `E`                    | **EMERGENCY**                                              | One server-side macro, so it finishes even if the TUI dies: (1) set `HELD`; (2) reset the active cycle (if it is in `ADMITTING`, wait for it first); (3) open **both** barriers. Red dialog, confirm with `y`.                                                                                                                                                                                                                                                                                                            |
+| `H`                    | **Hold / resume** admissions                               | While held, ANPR gets `409` (internal reason `held`). A running cycle finishes normally. A retry for the active vehicle still gets its idempotent `202`. A late pass still works. The state is **not** persisted (D9).                                                                                                                                                                                                                                                                                                    |
+| `K`                    | **Force both relays OFF**                                  | Puts both coils in `pendingOff`. The relay guard writes OFF until each is acknowledged. The header shows "pending OFF" until then. A pulse in progress is cut short.                                                                                                                                                                                                                                                                                                                                                      |
+| `G`                    | **Reset guards**                                           | Clears the cooldown and the recent list. A second prompt offers to clear the late-pass memory too. Warns that clearing it removes the automatic way out for a trapped truck.                                                                                                                                                                                                                                                                                                                                              |
+| `T`                    | **LED: write text or clear**, per side                     | Up to 30 characters, trimmed. Low risk. A running cycle's own `clear` will blank it again at release.                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `S`                    | **Play the "aage badho" prompt**, per side                 | Checks the speaker.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `/`, `P`, `Enter`, `?` | Filter the log, pause the log, open the cycle detail, help | Read-only.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Q`                    | Quit                                                       | Does nothing to the controller.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 Not built (YAGNI and safety):
 
@@ -194,21 +194,21 @@ Not a public contract. The client and the server share the zod schemas in
 `src/admin-contract/` and refuse to talk if `apiVersion` differs. All responses
 use the usual error shape.
 
-| Method and path | Body | Answer |
-|-----------------|------|--------|
-| `GET /admin/status` | — | Snapshot (below) |
-| `GET /admin/stats` | — | Counters, averages, p95, last 200 cycle records |
-| `GET /admin/events?after=<seq>&limit=<n>` | — | `{ events: [{seq, ts, level, event, fields}], lastSeq }`. The ring holds the last **500** events. |
-| `POST /admin/barrier/open` | `{ side }` | `{ result: "ok" \| "fault" }` |
-| `POST /admin/barrier/open-both` | — | `{ left, right }` results |
-| `POST /admin/relays/off` | — | `{ pending: ["16","17"] }` |
-| `POST /admin/cycle/reset` | `{ cycleId }` | `{ ok: true }` |
-| `POST /admin/cycle/force-finish` | `{ cycleId }` | `{ ok: true }` |
-| `POST /admin/admission/hold` | `{ held: boolean }` | `{ mode }` |
-| `POST /admin/guards/reset` | `{ cooldown, recent, lateWindow }` (booleans) | `{ ok: true }` |
-| `POST /admin/led` | `{ side, text }` (empty text clears) | `{ ok }` |
-| `POST /admin/audio` | `{ side }` | `{ ok }` |
-| `POST /admin/emergency` | — | `{ held, cycleReset, left, right }` |
+| Method and path                           | Body                                          | Answer                                                                                            |
+| ----------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET /admin/status`                       | —                                             | Snapshot (below)                                                                                  |
+| `GET /admin/stats`                        | —                                             | Counters, averages, p95, last 200 cycle records                                                   |
+| `GET /admin/events?after=<seq>&limit=<n>` | —                                             | `{ events: [{seq, ts, level, event, fields}], lastSeq }`. The ring holds the last **500** events. |
+| `POST /admin/barrier/open`                | `{ side }`                                    | `{ result: "ok" \| "fault" }`                                                                     |
+| `POST /admin/barrier/open-both`           | —                                             | `{ left, right }` results                                                                         |
+| `POST /admin/relays/off`                  | —                                             | `{ pending: ["16","17"] }`                                                                        |
+| `POST /admin/cycle/reset`                 | `{ cycleId }`                                 | `{ ok: true }`                                                                                    |
+| `POST /admin/cycle/force-finish`          | `{ cycleId }`                                 | `{ ok: true }`                                                                                    |
+| `POST /admin/admission/hold`              | `{ held: boolean }`                           | `{ mode }`                                                                                        |
+| `POST /admin/guards/reset`                | `{ cooldown, recent, lateWindow }` (booleans) | `{ ok: true }`                                                                                    |
+| `POST /admin/led`                         | `{ side, text }` (empty text clears)          | `{ ok }`                                                                                          |
+| `POST /admin/audio`                       | `{ side }`                                    | `{ ok }`                                                                                          |
+| `POST /admin/emergency`                   | —                                             | `{ held, cycleReset, left, right }`                                                               |
 
 Error codes: `invalid_request`, `stale_cycle`, `no_active_cycle`,
 `not_allowed_in_state`, `admitting`, `shutting_down`, `internal`.
@@ -220,22 +220,39 @@ budget (a pulse is about 2 s, and `open-both` is two).
 
 ```json
 {
-  "apiVersion": 1, "weighbridgeId": "WB-01", "version": "0.1.0",
-  "uptimeS": 262320, "mode": "RUNNING",
+  "apiVersion": 1,
+  "weighbridgeId": "WB-01",
+  "version": "0.1.0",
+  "uptimeS": 262320,
+  "mode": "RUNNING",
   "adam": { "online": true, "lastOkAgeMs": 120, "relaySafe": true, "pendingOff": [] },
-  "sensors": { "readAgeMs": 100, "values": { "S1": "low", "S2": "high", "S3": "low" },
-               "sinceChangeMs": { "S1": 90000, "S2": 12000, "S3": 90000 } },
-  "cycle": { "cycleId": "…", "state": "AWAITING_WEIGHMENT", "side": "LEFT",
-             "number": "MH12AB1234", "elapsedMs": 102000,
-             "deadline": { "kind": "weighment", "remainingMs": 198000 },
-             "kioskAttempt": 1, "operatorRequest": null },
-  "guards": { "cooldownRemainingMs": 0,
-              "recent": [{ "number": "MH12CD5678", "remainingMs": 252000 }],
-              "lateWindow": null, "lastAbort": { "reason": "weighment_timeout", "ageMs": 3600000 } },
-  "devices": { "barrier": { "LEFT": "idle", "RIGHT": "idle" },
-               "led": { "LEFT": { "ok": true, "ageMs": 3000 }, "RIGHT": { "ok": true, "ageMs": 40000 } },
-               "audio": { "LEFT": { "ok": true, "ageMs": 3000 }, "RIGHT": null },
-               "kiosk": { "ok": true, "ageMs": 1200 } }
+  "sensors": {
+    "readAgeMs": 100,
+    "values": { "S1": "low", "S2": "high", "S3": "low" },
+    "sinceChangeMs": { "S1": 90000, "S2": 12000, "S3": 90000 }
+  },
+  "cycle": {
+    "cycleId": "…",
+    "state": "AWAITING_WEIGHMENT",
+    "side": "LEFT",
+    "number": "MH12AB1234",
+    "elapsedMs": 102000,
+    "deadline": { "kind": "weighment", "remainingMs": 198000 },
+    "kioskAttempt": 1,
+    "operatorRequest": null
+  },
+  "guards": {
+    "cooldownRemainingMs": 0,
+    "recent": [{ "number": "MH12CD5678", "remainingMs": 252000 }],
+    "lateWindow": null,
+    "lastAbort": { "reason": "weighment_timeout", "ageMs": 3600000 }
+  },
+  "devices": {
+    "barrier": { "LEFT": "idle", "RIGHT": "idle" },
+    "led": { "LEFT": { "ok": true, "ageMs": 3000 }, "RIGHT": { "ok": true, "ageMs": 40000 } },
+    "audio": { "LEFT": { "ok": true, "ageMs": 3000 }, "RIGHT": null },
+    "kiosk": { "ok": true, "ageMs": 1200 }
+  }
 }
 ```
 
@@ -245,18 +262,18 @@ two ADAM reads a second. An unreadable sensor is `"unknown"`.
 
 ## 5. Changes to the core (small, explicit)
 
-| Where | Change |
-|-------|--------|
-| `AbortReason` | adds `operator_reset` |
-| `RejectReason` | adds `held` |
-| Admission ([03 §2](03-cycle-flow.md)) | new check 3b (held, `409`) after the active-cycle check, so an idempotent `202` and a late pass still work while held |
-| Cycle object | `operatorRequest: 'reset' \| 'force' \| null`. Every wait loop and the kiosk retry loop check it, next to the deadline and the shutdown signal. A pulse in progress is **not** interrupted by it |
-| `BarrierController` | `open()` serialises per coil. New `forceOff()` puts both coils in `pendingOff` and starts the guard |
-| `CycleCoordinator` | `resetCycle`, `forceFinish`, `setHeld`, `clearGuards`, `emergency` |
-| `OperatorService` (new, application) | Validates and runs the actions in §3. No I/O of its own |
-| `Metrics` (new, application) | Last 200 cycle records, admission counters, device counters, ADAM online state |
-| Logger adapter | Also writes every event to a 500-entry ring (`infrastructure/logging/event-ring.ts`) |
-| Composition root | Wraps `LedDisplay`, `AudioPlayer`, `KioskClient`, `PlatformSensors` and `BarrierController` in small metering decorators |
+| Where                                 | Change                                                                                                                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AbortReason`                         | adds `operator_reset`                                                                                                                                                                            |
+| `RejectReason`                        | adds `held`                                                                                                                                                                                      |
+| Admission ([03 §2](03-cycle-flow.md)) | new check 3b (held, `409`) after the active-cycle check, so an idempotent `202` and a late pass still work while held                                                                            |
+| Cycle object                          | `operatorRequest: 'reset' \| 'force' \| null`. Every wait loop and the kiosk retry loop check it, next to the deadline and the shutdown signal. A pulse in progress is **not** interrupted by it |
+| `BarrierController`                   | `open()` serialises per coil. New `forceOff()` puts both coils in `pendingOff` and starts the guard                                                                                              |
+| `CycleCoordinator`                    | `resetCycle`, `forceFinish`, `setHeld`, `clearGuards`, `emergency`                                                                                                                               |
+| `OperatorService` (new, application)  | Validates and runs the actions in §3. No I/O of its own                                                                                                                                          |
+| `Metrics` (new, application)          | Last 200 cycle records, admission counters, device counters, ADAM online state                                                                                                                   |
+| Logger adapter                        | Also writes every event to a 500-entry ring (`infrastructure/logging/event-ring.ts`)                                                                                                             |
+| Composition root                      | Wraps `LedDisplay`, `AudioPlayer`, `KioskClient`, `PlatformSensors` and `BarrierController` in small metering decorators                                                                         |
 
 Nothing in the normal cycle changes. With the TUI never opened, the system is
 exactly the one described in 03.
@@ -305,16 +322,16 @@ not service configuration.
 
 ## 8. Emergency situations and the key to use
 
-| Situation | Do |
-|-----------|----|
-| Truck trapped, kiosk dead, entry and exit closed | `F` (force finish) if a cycle is active, else `L` or `R` to open the exit side by hand |
-| Cycle stuck and the lock is not freeing | `X` |
-| Barrier relay stuck energised or header shows "pending OFF" | `K` |
-| Open everything fast (fire, medical, crush risk) | `E` |
-| Stop new vehicles for maintenance without stopping the running cycle | `H` |
-| Ghost cycle after a rear-plate read, or a wrong cooldown | `X`, then `G` |
-| A truck on the platform after a restart, nobody weighing it | `L` or `R` to let it out, then it is cleared by sensors |
-| Check a device | `T` (LED), `S` (speaker) |
+| Situation                                                            | Do                                                                                     |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Truck trapped, kiosk dead, entry and exit closed                     | `F` (force finish) if a cycle is active, else `L` or `R` to open the exit side by hand |
+| Cycle stuck and the lock is not freeing                              | `X`                                                                                    |
+| Barrier relay stuck energised or header shows "pending OFF"          | `K`                                                                                    |
+| Open everything fast (fire, medical, crush risk)                     | `E`                                                                                    |
+| Stop new vehicles for maintenance without stopping the running cycle | `H`                                                                                    |
+| Ghost cycle after a rear-plate read, or a wrong cooldown             | `X`, then `G`                                                                          |
+| A truck on the platform after a restart, nobody weighing it          | `L` or `R` to let it out, then it is cleared by sensors                                |
+| Check a device                                                       | `T` (LED), `S` (speaker)                                                               |
 
 The site's own **manual or key-switch barrier release stays a prerequisite**
 ([01 §8](01-overview-and-scope.md)). The TUI depends on the PC, ADAM and the
@@ -349,20 +366,20 @@ host being alive. When they are not, only the site release works.
 Reviewed from the keyboard, the terminal, the layout, the polling, the
 words and the tests. Each finding has a fix and a test.
 
-| # | Front | Finding | Fix | Test |
-|---|-------|---------|-----|------|
-| 1 | Keys | Caps Lock made `Y` and `L` do nothing | Single keys and Yes / No / side answers are lower-cased. Typed text is not, and the word `FORCE` stays exact | unit, e2e |
-| 2 | Keys | Several keys in one read (a paste, a fast hand) could run an action | A chunk of more than one character is ignored in single-key contexts, or cancels a dialog | unit, e2e |
-| 3 | Prompt | A paste with a newline was never submitted; control characters could reach the LED sign | The text up to the newline is submitted, control characters are dropped | unit, e2e |
-| 4 | Layout | A dialog or notice made the frame as tall as the terminal: the header stacked up | Constant-height layout (§2.1) | unit (30, 34, 40 rows), e2e |
-| 5 | Size | Resizing below the minimum left a dialog open that could still act | It is closed, only `q` works | unit, e2e |
-| 6 | Operator prompt | When several lines arrived at once at the "operator name" question, lines were lost | Reads lines with an async iterator, exit 130 on EOF | e2e |
-| 7 | Events | After a controller restart the numbering began again and the pane stayed empty | After any failed poll the whole list is read again | unit |
-| 8 | Poll | A hung controller froze a poll for 20 s | Reads time out at 3 s, actions keep 20 s | unit |
-| 9 | Header | `DISCONNECTED` did not say why | The reason is shown next to it | unit |
-| 10 | Filter | Case-sensitive | Case-insensitive, also matches the sentence shown | e2e |
-| 11 | Words | Raw state names, abort reasons and events were hard to act on | `guidance.ts` (§2.2) | unit |
-| 12 | Sensors | A high position sensor with no cycle looked like "idle" | The cycle pane says `VEHICLE ON THE PLATFORM`, with a message after 2 minutes suggesting the sensor | unit |
+| #   | Front           | Finding                                                                                 | Fix                                                                                                          | Test                        |
+| --- | --------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| 1   | Keys            | Caps Lock made `Y` and `L` do nothing                                                   | Single keys and Yes / No / side answers are lower-cased. Typed text is not, and the word `FORCE` stays exact | unit, e2e                   |
+| 2   | Keys            | Several keys in one read (a paste, a fast hand) could run an action                     | A chunk of more than one character is ignored in single-key contexts, or cancels a dialog                    | unit, e2e                   |
+| 3   | Prompt          | A paste with a newline was never submitted; control characters could reach the LED sign | The text up to the newline is submitted, control characters are dropped                                      | unit, e2e                   |
+| 4   | Layout          | A dialog or notice made the frame as tall as the terminal: the header stacked up        | Constant-height layout (§2.1)                                                                                | unit (30, 34, 40 rows), e2e |
+| 5   | Size            | Resizing below the minimum left a dialog open that could still act                      | It is closed, only `q` works                                                                                 | unit, e2e                   |
+| 6   | Operator prompt | When several lines arrived at once at the "operator name" question, lines were lost     | Reads lines with an async iterator, exit 130 on EOF                                                          | e2e                         |
+| 7   | Events          | After a controller restart the numbering began again and the pane stayed empty          | After any failed poll the whole list is read again                                                           | unit                        |
+| 8   | Poll            | A hung controller froze a poll for 20 s                                                 | Reads time out at 3 s, actions keep 20 s                                                                     | unit                        |
+| 9   | Header          | `DISCONNECTED` did not say why                                                          | The reason is shown next to it                                                                               | unit                        |
+| 10  | Filter          | Case-sensitive                                                                          | Case-insensitive, also matches the sentence shown                                                            | e2e                         |
+| 11  | Words           | Raw state names, abort reasons and events were hard to act on                           | `guidance.ts` (§2.2)                                                                                         | unit                        |
+| 12  | Sensors         | A high position sensor with no cycle looked like "idle"                                 | The cycle pane says `VEHICLE ON THE PLATFORM`, with a message after 2 minutes suggesting the sensor          | unit                        |
 
 Open, accepted:
 

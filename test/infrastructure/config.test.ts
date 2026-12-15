@@ -117,6 +117,53 @@ describe('config', () => {
     fails((c) => (c.cycle!.placeholderNumbers = ['--']), 'empty');
   });
 
+  it('the watchman is on by default, quiet at night in Oman, with no phone push', () => {
+    const c = load();
+    expect(c.watchman.enabled).toBe(true);
+    expect(c.watchman.deviceDownAfterS).toBe(60);
+    expect(c.watchman.noVehicleAfterS).toBe(10_800);
+    expect(c.watchman.quietHours).toEqual({ from: '00:00', to: '06:00', timeZone: 'Asia/Muscat' });
+    expect(c.watchman.whatsapp).toBeNull();
+  });
+
+  it('checks the watchman ranges', () => {
+    fails((c) => (c.watchman = { intervalS: 1 }), 'watchman.intervalS');
+    fails((c) => (c.watchman = { noVehicleAfterS: 100 }), 'watchman.noVehicleAfterS');
+    expect(load((c) => (c.watchman = { noVehicleAfterS: 0 })).watchman.noVehicleAfterS).toBe(0);
+    fails(
+      (c) => (c.watchman = { quietHours: { from: '25:00', to: '06:00', timeZone: 'UTC' } }),
+      'HH:MM',
+    );
+    fails(
+      (c) => (c.watchman = { quietHours: { from: '01:00', to: '06:00', timeZone: 'Mars/Base' } }),
+      'time zone',
+    );
+    fails(
+      (c) => (c.watchman = { quietHours: { from: '06:00', to: '06:00', timeZone: 'UTC' } }),
+      'must differ',
+    );
+    expect(load((c) => (c.watchman = { quietHours: null })).watchman.quietHours).toBeNull();
+  });
+
+  it('accepts a WhatsApp gateway and hides it from the boot log', () => {
+    const whatsapp = {
+      gatewayUrl: 'https://gateway.example.com/send',
+      contentSid: 'HX123',
+      phoneNumbers: ['+919800000000'],
+    };
+    const c = load((x) => (x.watchman = { whatsapp }));
+    expect(c.watchman.whatsapp?.timeoutMs).toBe(10_000);
+    const masked = JSON.stringify(maskSecrets(c));
+    expect(masked).not.toContain('gateway.example.com');
+    expect(masked).not.toContain('+919800000000');
+    expect(masked).not.toContain('HX123');
+    fails(
+      (x) => (x.watchman = { whatsapp: { ...whatsapp, phoneNumbers: ['0098'] } }),
+      'must look like',
+    );
+    fails((x) => (x.watchman = { whatsapp: { ...whatsapp, phoneNumbers: [] } }), 'phoneNumbers');
+  });
+
   it('reports bad JSON as a ConfigError', () => {
     expect(() => parseConfig('{', root)).toThrow(ConfigError);
   });

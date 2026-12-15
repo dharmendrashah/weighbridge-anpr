@@ -1,6 +1,7 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
 import { normaliseVehicleKey } from '../../domain/vehicle-number.js';
+import { isTimeZone } from '../local-time.js';
 
 const posInt = z.number().int().positive();
 const nonNegInt = z.number().int().nonnegative();
@@ -76,6 +77,40 @@ const cycleSchema = z.strictObject({
   placeholderNumbers: z.array(z.string()).default(['0']),
 });
 
+const clockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'must be HH:MM');
+
+const watchmanSchema = z.strictObject({
+  enabled: z.boolean().default(true),
+  intervalS: z.number().int().min(5).default(30),
+  deviceDownAfterS: z.number().int().min(10).default(60),
+  clearAfterS: nonNegInt.default(30),
+  sensorStuckS: z.number().int().min(60).default(900),
+  refusedAfterS: z.number().int().min(60).default(600),
+  noVehicleAfterS: nonNegInt.default(10_800),
+  reminderEveryS: z.number().int().min(60).default(1800),
+  /** The no-vehicle message stays quiet in these hours. The default is the night in Oman. */
+  quietHours: z
+    .strictObject({
+      from: clockTime,
+      to: clockTime,
+      timeZone: z.string().refine(isTimeZone, 'not a time zone name such as Asia/Muscat'),
+    })
+    .nullable()
+    .default({ from: '00:00', to: '06:00', timeZone: 'Asia/Muscat' }),
+  /** Off unless set. The gateway address and the numbers are site secrets, so they live only here. */
+  whatsapp: z
+    .strictObject({
+      gatewayUrl: z.url({ protocol: /^https?$/ }),
+      contentSid: z.string().min(1),
+      phoneNumbers: z
+        .array(z.string().regex(/^\+\d{8,15}$/, 'must look like +919800000000'))
+        .min(1),
+      timeoutMs: posInt.default(10_000),
+    })
+    .nullable()
+    .default(null),
+});
+
 export const configSchema = z
   .strictObject({
     weighbridgeId: z.string().min(1),
@@ -89,6 +124,7 @@ export const configSchema = z
     audio: audioSchema.prefault({}),
     kiosk: kioskSchema,
     cycle: cycleSchema.prefault({}),
+    watchman: watchmanSchema.prefault({}),
   })
   .superRefine((c, ctx) => {
     const issue = (path: (string | number)[], message: string): void => {
@@ -129,6 +165,13 @@ export const configSchema = z
       for (const side of ['left', 'right'] as const) {
         if (c.led[side] === undefined) issue(['led', side], 'required when led.enabled is true');
       }
+    }
+    const w = c.watchman;
+    if (w.noVehicleAfterS !== 0 && w.noVehicleAfterS < 600) {
+      issue(['watchman', 'noVehicleAfterS'], 'must be 0 (off) or at least 600');
+    }
+    if (w.quietHours !== null && w.quietHours.from === w.quietHours.to) {
+      issue(['watchman', 'quietHours', 'to'], 'must differ from watchman.quietHours.from');
     }
     c.cycle.placeholderNumbers.forEach((value, i) => {
       if (normaliseVehicleKey(value) === null) {

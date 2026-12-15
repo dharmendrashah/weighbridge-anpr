@@ -19,20 +19,20 @@ Guiding rules:
 
 ## 1. Admission failures (no cycle starts)
 
-| Situation | Detected by | Controller does | ANPR sees |
-|-----------|-------------|-----------------|-----------|
-| Cycle in `ADMITTING` | `activeCycle.state` | Reject (`admitting`) | `409` |
-| Operator hold is on | hold flag | Reject (`held`) | `409` |
-| Cycle already running | `activeCycle` set | Reject (`busy`) or idempotent `202` | `409` / `202` |
-| Same number, other side | `activeCycle` | Reject, warn (`side_mismatch`) | `409` |
-| A relay may be energised, or boot reset not done | `isSafe()` | Reject (`relay_unsafe`) | `409` |
-| Cooldown after release | monotonic timestamp | Reject (`cooldown`) | `409` |
-| Same plate completed recently | recent list | Reject (`recent`) | `409` |
-| A sensor is high | admission sensor check | Release reservation, reject (`pad_occupied`), log the per-sensor state | `409` |
-| A sensor is `unknown` (ADAM down) | admission sensor check | Release reservation, reject (`sensors_unknown`) | `409` |
-| Wrong token | `onRequest` hook | Reject | `401` |
-| Bad or oversize or non-JSON body | zod / Fastify | Reject | `400` |
-| Shutting down | flag | Reject | `503` |
+| Situation                                        | Detected by            | Controller does                                                        | ANPR sees     |
+| ------------------------------------------------ | ---------------------- | ---------------------------------------------------------------------- | ------------- |
+| Cycle in `ADMITTING`                             | `activeCycle.state`    | Reject (`admitting`)                                                   | `409`         |
+| Operator hold is on                              | hold flag              | Reject (`held`)                                                        | `409`         |
+| Cycle already running                            | `activeCycle` set      | Reject (`busy`) or idempotent `202`                                    | `409` / `202` |
+| Same number, other side                          | `activeCycle`          | Reject, warn (`side_mismatch`)                                         | `409`         |
+| A relay may be energised, or boot reset not done | `isSafe()`             | Reject (`relay_unsafe`)                                                | `409`         |
+| Cooldown after release                           | monotonic timestamp    | Reject (`cooldown`)                                                    | `409`         |
+| Same plate completed recently                    | recent list            | Reject (`recent`)                                                      | `409`         |
+| A sensor is high                                 | admission sensor check | Release reservation, reject (`pad_occupied`), log the per-sensor state | `409`         |
+| A sensor is `unknown` (ADAM down)                | admission sensor check | Release reservation, reject (`sensors_unknown`)                        | `409`         |
+| Wrong token                                      | `onRequest` hook       | Reject                                                                 | `401`         |
+| Bad or oversize or non-JSON body                 | zod / Fastify          | Reject                                                                 | `400`         |
+| Shutting down                                    | flag                   | Reject                                                                 | `503`         |
 
 Rejection log noise: the first rejection per `(number, reason)` in a 60 s span
 logs at `info`, repeats at `debug`. The coordinator keeps one small map for
@@ -43,18 +43,18 @@ that and prunes it on every write.
 "Typical" columns describe what site hardware usually does. The controller does
 not control or read them.
 
-| Abort reason | Trigger | Vehicle on platform? | Operator action |
-|--------------|---------|----------------------|-----------------|
-| `operator_reset` | An operator pressed reset or ran the emergency macro ([13](13-operator-tui.md)) | Maybe | The operator decided. The lock is free, no cooldown, no late pass. A truck still on the platform keeps admission at `409` until it leaves. |
-| `entry_barrier_fault` | Relay ON failed after retries | No | Check ADAM and wiring. The relay guard keeps forcing OFF. |
-| `position_timeout` | S2 not stable-high within `cycle.positionTimeoutS` | Maybe | Look at the platform. Log shows the sensor snapshot. An end sensor high with S2 never high means S2 is suspect. |
-| `vehicle_left` | A sensor had read high, then all enabled sensors low for `clearStableMs` (step 2 or 4), or the platform was empty before the exit pulse (step 5) | No | None. The truck reversed or was moved. |
-| `kiosk_unreachable` | No ACK after all attempts, no callback seen | **Yes** | Fix kiosk or network. A late `vehicle pass` still releases the truck (see below). |
-| `weighment_failed` | Kiosk sent `vehicle failed` | **Yes** | Operator re-runs at the kiosk. A later `vehicle pass` releases the truck (see below), or move the truck. |
-| `weighment_timeout` | No callback in `cycle.weighmentTimeoutS` | **Yes** | Operator checks the kiosk. A later `vehicle pass` releases the truck. |
-| `exit_barrier_fault` | Exit relay ON failed after retries | **Yes** | Open the exit barrier manually (see prerequisite in [01 §8](01-overview-and-scope.md)). |
-| `internal_error` | Unexpected exception in the workflow | Unknown | Read the log. File a bug. |
-| `shutdown` | SIGTERM during a cycle | Unknown | None. Next start refuses until sensors clear. |
+| Abort reason          | Trigger                                                                                                                                          | Vehicle on platform? | Operator action                                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `operator_reset`      | An operator pressed reset or ran the emergency macro ([13](13-operator-tui.md))                                                                  | Maybe                | The operator decided. The lock is free, no cooldown, no late pass. A truck still on the platform keeps admission at `409` until it leaves. |
+| `entry_barrier_fault` | Relay ON failed after retries                                                                                                                    | No                   | Check ADAM and wiring. The relay guard keeps forcing OFF.                                                                                  |
+| `position_timeout`    | S2 not stable-high within `cycle.positionTimeoutS`                                                                                               | Maybe                | Look at the platform. Log shows the sensor snapshot. An end sensor high with S2 never high means S2 is suspect.                            |
+| `vehicle_left`        | A sensor had read high, then all enabled sensors low for `clearStableMs` (step 2 or 4), or the platform was empty before the exit pulse (step 5) | No                   | None. The truck reversed or was moved.                                                                                                     |
+| `kiosk_unreachable`   | No ACK after all attempts, no callback seen                                                                                                      | **Yes**              | Fix kiosk or network. A late `vehicle pass` still releases the truck (see below).                                                          |
+| `weighment_failed`    | Kiosk sent `vehicle failed`                                                                                                                      | **Yes**              | Operator re-runs at the kiosk. A later `vehicle pass` releases the truck (see below), or move the truck.                                   |
+| `weighment_timeout`   | No callback in `cycle.weighmentTimeoutS`                                                                                                         | **Yes**              | Operator checks the kiosk. A later `vehicle pass` releases the truck.                                                                      |
+| `exit_barrier_fault`  | Exit relay ON failed after retries                                                                                                               | **Yes**              | Open the exit barrier manually (see prerequisite in [01 §8](01-overview-and-scope.md)).                                                    |
+| `internal_error`      | Unexpected exception in the workflow                                                                                                             | Unknown              | Read the log. File a bug.                                                                                                                  |
+| `shutdown`            | SIGTERM during a cycle                                                                                                                           | Unknown              | None. Next start refuses until sensors clear.                                                                                              |
 
 **Late pass.** After `kiosk_unreachable`, `weighment_failed` and
 `weighment_timeout` the controller remembers the number for
@@ -76,59 +76,59 @@ sensors. Typical causes: a second truck followed through, or a stuck sensor.
 
 ## 3. Hardware faults
 
-| Fault | Effect | Behaviour |
-|-------|--------|-----------|
-| ADAM unreachable at boot | `pendingOff` stays full | Boot succeeds. The relay guard retries. Admission returns `409` (`relay_unsafe`) until the first successful OFF. |
-| ADAM drops mid-cycle | Reads return `unknown` | `AWAITING_POSITION` times out (`position_timeout`). `AWAITING_WEIGHMENT` is unaffected (`unknown` is not "all low"). `AWAITING_CLEAR` hits `clear_timeout` and releases. Relay calls retry, then abort. It is **not** an immediate abort. |
-| ADAM cable pulled, socket half-open | Requests time out | Any timeout or socket error destroys the socket. The next request opens a new one. TCP keepalive is on (10 s). No restart is needed after the cable is back. |
-| ADAM offline for long | Everything is `409` | `adam_offline` is logged once per transition by the idle monitor ([02 §3](02-hardware.md)), at `error`. `adam_online` when it returns. |
-| Relay ON fails or times out | State of the coil unknown | The coil stays in `pendingOff`. The guard forces OFF until it succeeds. The cycle aborts `entry_barrier_fault` (or `exit_barrier_fault`). |
-| Relay ON succeeds, OFF fails | Barrier relay stays energised | The guard retries OFF every `adam.retryBackoffMs`, logging `error`. The cycle continues. Admission is `409` (`relay_unsafe`) until OFF succeeds. |
-| Sensor stuck high | Platform looks occupied | Admission refuses forever. The per-sensor state is in the log. If it is an end sensor, remove it from `sensors.ends`. |
-| Sensor stuck low (S2) | Never positioned | `position_timeout`. The truck sits on the platform, the controller opens the entry barrier each time. Fix the sensor. |
-| LED unreachable | Number not shown | Warn, continue. Driver may not know to proceed. |
-| LED login token not found | Write skipped | Warn, continue. |
-| LED dead | `show`/`clear` time out | Never delays the lock: `clear` is detached ([03 §6](03-cycle-flow.md)). |
-| No default audio output / `aplay` fails | No prompt | Warn, continue. |
-| Kiosk slow | Push retries | Up to `kiosk.retryAttempts`, then `kiosk_unreachable`. |
+| Fault                                   | Effect                        | Behaviour                                                                                                                                                                                                                                 |
+| --------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ADAM unreachable at boot                | `pendingOff` stays full       | Boot succeeds. The relay guard retries. Admission returns `409` (`relay_unsafe`) until the first successful OFF.                                                                                                                          |
+| ADAM drops mid-cycle                    | Reads return `unknown`        | `AWAITING_POSITION` times out (`position_timeout`). `AWAITING_WEIGHMENT` is unaffected (`unknown` is not "all low"). `AWAITING_CLEAR` hits `clear_timeout` and releases. Relay calls retry, then abort. It is **not** an immediate abort. |
+| ADAM cable pulled, socket half-open     | Requests time out             | Any timeout or socket error destroys the socket. The next request opens a new one. TCP keepalive is on (10 s). No restart is needed after the cable is back.                                                                              |
+| ADAM offline for long                   | Everything is `409`           | `adam_offline` is logged once per transition by the idle monitor ([02 §3](02-hardware.md)), at `error`. `adam_online` when it returns.                                                                                                    |
+| Relay ON fails or times out             | State of the coil unknown     | The coil stays in `pendingOff`. The guard forces OFF until it succeeds. The cycle aborts `entry_barrier_fault` (or `exit_barrier_fault`).                                                                                                 |
+| Relay ON succeeds, OFF fails            | Barrier relay stays energised | The guard retries OFF every `adam.retryBackoffMs`, logging `error`. The cycle continues. Admission is `409` (`relay_unsafe`) until OFF succeeds.                                                                                          |
+| Sensor stuck high                       | Platform looks occupied       | Admission refuses forever. The per-sensor state is in the log. If it is an end sensor, remove it from `sensors.ends`.                                                                                                                     |
+| Sensor stuck low (S2)                   | Never positioned              | `position_timeout`. The truck sits on the platform, the controller opens the entry barrier each time. Fix the sensor.                                                                                                                     |
+| LED unreachable                         | Number not shown              | Warn, continue. Driver may not know to proceed.                                                                                                                                                                                           |
+| LED login token not found               | Write skipped                 | Warn, continue.                                                                                                                                                                                                                           |
+| LED dead                                | `show`/`clear` time out       | Never delays the lock: `clear` is detached ([03 §6](03-cycle-flow.md)).                                                                                                                                                                   |
+| No default audio output / `aplay` fails | No prompt                     | Warn, continue.                                                                                                                                                                                                                           |
+| Kiosk slow                              | Push retries                  | Up to `kiosk.retryAttempts`, then `kiosk_unreachable`.                                                                                                                                                                                    |
 
 ## 4. Process-level events
 
-| Event | Behaviour |
-|-------|-----------|
-| Container restart while an operator hold is on | The hold is not persisted (D9). Admissions resume at boot. The boot log says `hold_lost`. A maintenance hold must be set again after a restart. |
-| Container restart mid-cycle (any cause, including a crash) | State is lost (D4). Boot sets `pendingOff` to both coils, so the relay guard forces both OFF, and blanks both LEDs. Admission then gates on sensors, so a truck on the platform blocks the next vehicle. A late `/vehicle-pass` gets `409` (no `lastAbort`), and the operator handles the truck by hand. |
-| Host power cut with a relay energised | Same as above. ADAM has no fallback to OFF, so the coil stays ON until the next boot ([02 §3](02-hardware.md)). |
-| `SIGTERM` / `SIGINT` | In this order: (1) set the shutting-down flag, `503` for new `POST`s; (2) abort the active cycle with `shutdown` (a pulse sleep is interrupted at once); (3) `BarrierController.shutdown()` writes OFF to every coil with the shortest timeout, budget at least 6 s; (4) skip the LED clear (boot blanks it); (5) close the server; (6) exit. Hard limit 12 s, under the 15 s compose grace. |
-| `uncaughtException` | Log `fatal`, run the same relay OFF step with a 3 s budget, exit so Docker restarts the process. |
-| `unhandledRejection` | Log `fatal`. If a cycle is active, abort it with `internal_error` (the lock is released by `finally`). The process continues. |
-| Clock jumps (NTP) | No effect. Every duration, cooldown and window uses `monotonicMs()`. |
+| Event                                                      | Behaviour                                                                                                                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Container restart while an operator hold is on             | The hold is not persisted (D9). Admissions resume at boot. The boot log says `hold_lost`. A maintenance hold must be set again after a restart.                                                                                                                                                                                                                                              |
+| Container restart mid-cycle (any cause, including a crash) | State is lost (D4). Boot sets `pendingOff` to both coils, so the relay guard forces both OFF, and blanks both LEDs. Admission then gates on sensors, so a truck on the platform blocks the next vehicle. A late `/vehicle-pass` gets `409` (no `lastAbort`), and the operator handles the truck by hand.                                                                                     |
+| Host power cut with a relay energised                      | Same as above. ADAM has no fallback to OFF, so the coil stays ON until the next boot ([02 §3](02-hardware.md)).                                                                                                                                                                                                                                                                              |
+| `SIGTERM` / `SIGINT`                                       | In this order: (1) set the shutting-down flag, `503` for new `POST`s; (2) abort the active cycle with `shutdown` (a pulse sleep is interrupted at once); (3) `BarrierController.shutdown()` writes OFF to every coil with the shortest timeout, budget at least 6 s; (4) skip the LED clear (boot blanks it); (5) close the server; (6) exit. Hard limit 12 s, under the 15 s compose grace. |
+| `uncaughtException`                                        | Log `fatal`, run the same relay OFF step with a 3 s budget, exit so Docker restarts the process.                                                                                                                                                                                                                                                                                             |
+| `unhandledRejection`                                       | Log `fatal`. If a cycle is active, abort it with `internal_error` (the lock is released by `finally`). The process continues.                                                                                                                                                                                                                                                                |
+| Clock jumps (NTP)                                          | No effect. Every duration, cooldown and window uses `monotonicMs()`.                                                                                                                                                                                                                                                                                                                         |
 
 ## 5. Callback edge cases
 
-| Case | Behaviour |
-|------|-----------|
-| Callback arrives before the kiosk push returns | Accepted. The weighment slot is opened before the first `POST` to the kiosk. |
-| Callback arrives while the kiosk push is retrying | Accepted. The retries stop. `vehicle pass` continues to step 5. |
-| `vehicle failed` before the first ACK | Abort `weighment_failed`. |
-| `vehicle failed` without a vehicle number | Applies to the active cycle (as in the reference). |
-| `vehicle pass` without a vehicle number | `400`. |
-| Callback with a different number than the active cycle | `409`, ignored, logged `vehicle_pass_unmatched`. |
-| Duplicate callback | Second one gets `409`. |
-| Callback after abort or release | Late pass rules ([03 §7](03-cycle-flow.md)), otherwise `409`. |
-| Callback numbers lose leading zeros | Handled by normalisation ([05 §3](05-api-contracts.md)). |
-| Non-JSON, wrong content type | Parsed as JSON anyway. If it is not JSON, `400`. |
-| Callback during `ADMITTING` or `AWAITING_POSITION` | `409`. The kiosk was not asked yet. |
+| Case                                                   | Behaviour                                                                    |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Callback arrives before the kiosk push returns         | Accepted. The weighment slot is opened before the first `POST` to the kiosk. |
+| Callback arrives while the kiosk push is retrying      | Accepted. The retries stop. `vehicle pass` continues to step 5.              |
+| `vehicle failed` before the first ACK                  | Abort `weighment_failed`.                                                    |
+| `vehicle failed` without a vehicle number              | Applies to the active cycle (as in the reference).                           |
+| `vehicle pass` without a vehicle number                | `400`.                                                                       |
+| Callback with a different number than the active cycle | `409`, ignored, logged `vehicle_pass_unmatched`.                             |
+| Duplicate callback                                     | Second one gets `409`.                                                       |
+| Callback after abort or release                        | Late pass rules ([03 §7](03-cycle-flow.md)), otherwise `409`.                |
+| Callback numbers lose leading zeros                    | Handled by normalisation ([05 §3](05-api-contracts.md)).                     |
+| Non-JSON, wrong content type                           | Parsed as JSON anyway. If it is not JSON, `400`.                             |
+| Callback during `ADMITTING` or `AWAITING_POSITION`     | `409`. The kiosk was not asked yet.                                          |
 
 ## 6. Known weak spots (accepted in v1)
 
 1. **No barrier-position feedback.** Not needed: a pulse only ever opens. If
    the arm is already up, nothing changes.
-2. **A restart loses the "who is on the platform" fact.** Sensors say *that*
-   something is there, not *which* vehicle. Mitigation is manual (D4).
+2. **A restart loses the "who is on the platform" fact.** Sensors say _that_
+   something is there, not _which_ vehicle. Mitigation is manual (D4).
 3. **A ghost cycle.** If ANPR sends a re-read or a misread of a truck that
    already left, the entry barrier opens toward an empty platform, and the
-   *next real truck* that stops on S2 is weighed under the ghost's number. The
+   _next real truck_ that stops on S2 is weighed under the ghost's number. The
    controller cannot tell the two trucks apart. Mitigations: the 10 s cooldown,
    the 300 s recent window (same string only), `vehicle_left` when a vehicle
    leaves before it positions, and ANPR's camera placement (Q6). The

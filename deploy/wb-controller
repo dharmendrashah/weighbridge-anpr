@@ -17,6 +17,7 @@ usage: wb-controller <command>
   status                 version, service state, health, active cycle
   start | stop | restart [--force]
                          refused while a vehicle cycle is running, unless --force
+  watchman               what is wrong right now, in plain words (exit 0 none, 1 problems, 2 no answer)
   logs [docker-logs-args]   e.g. logs -f
   tui [--readonly] [--operator <name>]
   bench <command>        commissioning tool (barrier and kiosk need the service stopped)
@@ -253,6 +254,25 @@ cmd_status() {
   healthy
 }
 
+cmd_watchman() {
+  container_running || { echo "the controller is not running" >&2; return 2; }
+  docker exec "$CONTAINER" node -e '
+const r = require("http").get({ socketPath: "/run/wb/admin.sock", path: "/admin/status", timeout: 3000 }, (res) => {
+  let body = "";
+  res.on("data", (c) => (body += c));
+  res.on("end", () => {
+    try {
+      const w = JSON.parse(body).watchman || [];
+      if (w.length === 0) { console.log("No problems."); return; }
+      for (const p of w) console.log(p.header + "\n  " + p.what + "\n  " + p.means + "\n  " + p.todo + "\n  (" + Math.round(p.sinceMs / 60000) + " min)\n");
+      process.exitCode = 1;
+    } catch { console.error("unreadable answer"); process.exitCode = 2; }
+  });
+});
+r.on("error", () => { console.error("the controller does not answer"); process.exit(2); });
+r.on("timeout", () => { r.destroy(); });' 2>&1
+}
+
 cmd_logs() { exec docker logs --tail 200 "$@" "$CONTAINER"; }
 
 cmd_tui() {
@@ -332,6 +352,7 @@ main() {
   shift || true
   case "$command" in
     status) cmd_status ;;
+    watchman) cmd_watchman ;;
     start)
       systemctl start "$UNIT"
       wait_healthy || die "the controller did not become healthy, see: wb-controller logs"

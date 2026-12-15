@@ -37,6 +37,7 @@ export class MeteredSensors implements PlatformSensors {
     const now = this.clock.monotonicMs();
     const ok = !allUnknown(snapshot);
     this.metrics.device('adam.read', ok, now - started, ok ? undefined : 'sensors unreadable');
+    if (snapshot.middle === 'high') this.metrics.vehicleSeen();
     sensorValues(snapshot).forEach((value, i) => {
       if (this.values[i] !== value) this.changedAtMs[i] = now;
       this.values[i] = value;
@@ -68,12 +69,10 @@ export class MeteredBarrier implements BarrierController {
   async open(side: Side, signal: AbortSignal): Promise<BarrierResult> {
     const started = this.clock.monotonicMs();
     const result = await this.inner.open(side, signal);
-    this.metrics.device(
-      'adam.write',
-      result === 'ok',
-      this.clock.monotonicMs() - started,
-      result === 'ok' ? undefined : 'pulse fault',
-    );
+    const took = this.clock.monotonicMs() - started;
+    const error = result === 'ok' ? undefined : 'pulse fault';
+    this.metrics.device('adam.write', result === 'ok', took, error);
+    this.metrics.device(`boom.${side}`, result === 'ok', took, error);
     return result;
   }
   isSafe(): boolean {

@@ -20,6 +20,7 @@ and removes old images (keeps the running and the previous one). Run the same co
 
 ```sh
 wb-controller status | logs -f | tui
+wb-controller watchman             # what is wrong right now, in plain words (exit 0 none, 1 problems)
 wb-controller bench sensors | audio left | led left TEST   # commissioning; `bench` alone is not a command
 wb-controller update [version]     # refuses mid-cycle, rolls back by itself if not healthy
 wb-controller rollback

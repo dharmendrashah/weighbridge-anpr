@@ -26,6 +26,7 @@ export const STATUS: AdminStatus = {
     kioskAttempt: 1,
     operatorRequest: null,
   },
+  watchman: [],
   guards: {
     cooldownRemainingMs: 0,
     recent: [{ number: 'MH12CD5678', remainingMs: 252000 }],
