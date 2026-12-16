@@ -76,7 +76,9 @@ describe('the checker', () => {
   it('prints the day digest', async () => {
     const r = await run([]);
     expect(r.code).toBe(0);
-    expect(r.out).toContain('WB-T 2026-12-16: 1 truck weighed. Different: 0 of 1 (0.0%). Same: 1.');
+    expect(r.out).toContain(
+      'WB-T 2026-12-16: 1 truck weighed. Different: 0 of 1 handled (0.0%). Same: 1. Missed: 0 of 1 (0.0%).',
+    );
   });
 
   it('yesterday is the site day before today', async () => {
@@ -106,7 +108,7 @@ describe('the checker', () => {
     const r = await run(['--email']);
     expect(r.code).toBe(0);
     expect(r.mails).toHaveLength(1);
-    expect(r.mails[0]?.subject).toBe('WB-T 2026-12-16: 0 of 1 weighed trucks differ (0.0%)');
+    expect(r.mails[0]?.subject).toBe('WB-T 2026-12-16: 0 of 1 handled trucks differ (0.0%)');
     expect(r.mails[0]?.attachment.name).toBe('WB-T-2026-12-16.csv');
   });
 

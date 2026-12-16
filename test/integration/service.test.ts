@@ -192,6 +192,31 @@ describe('the whole service over real sockets', () => {
     expect(status.ledger).toMatchObject({ ok: true, dropped: 0 });
   });
 
+  it('writes what the checker needs to tell a missed truck from one that was not admitted', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledger-')), 'ledger');
+    site = await startSite({ ledger: { enabled: true, path: dir } });
+    platform(true);
+    expect((await postVehicle('2614')).status).toBe(409);
+    expect((await callback('vehicle pass', '8570MR')).status).toBe(409);
+    const file = join(dir, 'events.jsonl');
+    const written = () => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+    await until(() => written().includes('weighment_refused'), 3000, 'event file');
+    const lines = written()
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines.find((l) => l.ev === 'admission_rejected')).toMatchObject({
+      vehicleNumber: '2614',
+      side: 'LEFT',
+      reason: expect.stringMatching(/./) as string,
+    });
+    expect(lines.find((l) => l.ev === 'weighment_refused')).toMatchObject({
+      why: 'no_active_cycle',
+      outcome: 'pass',
+      vehicleNo: '8570MR',
+    });
+  });
+
   it('with the daily email set the service starts, serves, and stops cleanly', async () => {
     const dir = join(mkdtempSync(join(tmpdir(), 'ledger-')), 'ledger');
     site = await startSite({

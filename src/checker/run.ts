@@ -1,5 +1,5 @@
 import { dayMail } from './daily.js';
-import { dayReport, digestLine, localDay, visitsCsv, type Mail } from './report.js';
+import { dayReport, digestLine, localDay, reportCsv, type Mail } from './report.js';
 import { buildDay, parseEvents } from './visits.js';
 
 export interface CheckerArgs {
@@ -65,7 +65,7 @@ export async function runChecker(args: CheckerArgs, d: CheckerDeps): Promise<num
   });
 
   if (args.csv) {
-    d.print(visitsCsv(report.visits, d.timeZone));
+    d.print(reportCsv(report));
     return 0;
   }
   const line = digestLine(report);

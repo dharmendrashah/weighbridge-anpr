@@ -22,10 +22,14 @@ const orphan: Orphan = {
   vehicleNo: '1543YB',
   weight: '19840',
   backendId: 'db8c',
+  outcome: 'pass',
+  kind: 'REFUSED',
+  cause: 'no_active_cycle',
+  flags: [],
 };
 const page = (
   visits: Visit[],
-  over: { only?: boolean; next?: string | null } = {},
+  over: { only?: 'different' | 'missed' | null; next?: string | null } = {},
   orphans = [orphan],
 ) =>
   renderDayPage(
@@ -37,7 +41,7 @@ const page = (
       weighbridgeId: 'WB02',
     }),
     {
-      only: over.only ?? false,
+      only: over.only ?? null,
       prev: '2026-12-15',
       next: over.next === undefined ? null : over.next,
     },
@@ -62,17 +66,57 @@ describe('the day page', () => {
 
   it('has one row per truck with the codes, in local time', () => {
     const html = page(mixed());
-    expect(html.match(/<tr class="row/g)).toHaveLength(4);
+    expect(html.match(/<tr class="row/g)).toHaveLength(5);
     expect(html).toContain('10:30');
     expect(html).toContain('3422YB');
     expect(html).toContain('91cf0000-1111');
   });
 
   it('only=different keeps just the scans that differ', () => {
-    const html = page(mixed(), { only: true });
+    const html = page(mixed(), { only: 'different' });
     expect(html.match(/<tr class="row/g)).toHaveLength(1);
     expect(html).toContain('5840');
     expect(html).not.toContain('>1111<');
+  });
+
+  const gone = () => [
+    { ...orphan, kind: 'MISSED' as const, cause: 'not_detected', vehicleNo: '8570MR' },
+    { ...orphan, kind: 'NOT_ADMITTED' as const, cause: 'exit_end_high', vehicleNo: '8474BA' },
+  ];
+
+  it('shows missed and not admitted trucks as rows, and as metrics of the total', () => {
+    const html = page(mixed(), {}, gone());
+    expect(html).toContain('Missed');
+    expect(html).toContain('1 of 6');
+    expect(html).toContain('16.7%');
+    expect(html).toContain('Not admitted');
+    expect(html).toContain('8570MR');
+    expect(html).toContain('not_detected');
+    expect(html).toContain('8474BA');
+    expect(html).toContain('exit_end_high');
+    expect(html.match(/<tr class="row miss/g)).toHaveLength(1);
+  });
+
+  it('keeps Different as a share of the handled trucks', () => {
+    const html = page(mixed(), {}, gone());
+    expect(html).toContain('1 of 4');
+    expect(html).toContain('25.0%');
+  });
+
+  it('only=missed keeps just the missed trucks', () => {
+    const html = page(mixed(), { only: 'missed' }, gone());
+    expect(html.match(/<tr class="row/g)).toHaveLength(1);
+    expect(html).toContain('8570MR');
+    expect(html).not.toContain('8474BA');
+    expect(html).toContain('href="/?day=2026-12-16"');
+  });
+
+  it('links to the missed filter', () => {
+    expect(page(mixed())).toContain('href="/?day=2026-12-16&amp;only=missed"');
+  });
+
+  it('says when nothing was missed under the missed filter', () => {
+    expect(page(mixed(), { only: 'missed' }, [])).toContain('No missed trucks this day.');
   });
 
   it('lists the weighings that matched no truck', () => {

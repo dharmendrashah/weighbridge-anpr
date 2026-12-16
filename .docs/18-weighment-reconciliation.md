@@ -1,6 +1,6 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). The read-only page is built (0.12.0, §7.9). Stages 3 to 5 not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). The read-only page is built (0.12.0, §7.9). Missed and not admitted trucks are counted (0.14.0, §7.10). Stages 3 to 5 not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
 style, plain-reading); their findings are folded in (§17). v2 adds the owner's
 answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
@@ -324,11 +324,14 @@ reduced to "enable the event file on wb1".
 
 - `wb-controller report --email` sends the chosen day now (a test). The service sends
   **yesterday** by itself each morning, after `ledger.report.at` (default `07:00`, site time).
-- **Subject:** `WB02 2026-12-16: 1 of 6 weighed trucks differ (16.7%)`. **Body:** trucks weighed,
-  different and same (count, of all weighed, percentage), could not check, failed, not weighed,
-  refused callbacks, and each scan that differs with the short codes. **Attachment:** the day's CSV.
-- The percentage is shown from the first truck. It is of all weighed trucks, not of the checked
-  ones, so a truck with no code on one side counts in the total.
+- **Subject:** `WB02 2026-12-16: 1 of 6 handled trucks differ (16.7%), 1 missed`. **Body:** trucks
+  weighed, handled, different and same (count, of handled, percentage), missed and not admitted
+  (count, of all weighed, percentage), could not check, failed, not weighed, other refused
+  callbacks, and each scan that differs, each missed truck and each not admitted truck.
+  **Attachment:** the day's CSV.
+- The percentage is shown from the first truck. Different and Same are of the **handled** trucks
+  (those with a cycle, so with an expected id to compare). A truck with no code on one side counts
+  in the handled total. Missed and not admitted are of all weighed trucks.
 - It runs inside the service (one minute timer), so it needs no host cron and no sudo. The sent
   day is in `report-sent` next to the event file. Config and rollback: [06](06-configuration.md).
 - The WhatsApp digest (`--send`) uses the same wording and stays available, unscheduled.
@@ -343,10 +346,42 @@ A much smaller page than §8 describes: read only, no review notes, no SQLite.
   and method.
 - `/` shows the day's totals with the difference count and percentage, a table of every truck
   (time, side, plate, result, why, expected number, expected and scanned codes, weight, flags),
-  and the callbacks that matched no truck. `?day=` and `?only=different` as in 06.
+  and the weighings that had no cycle (as MISSED, NOT_ADMITTED and so on, §7.10). `?day=`,
+  `?only=different` and `?only=missed` as in 06.
 - Everything the camera or kiosk sent is HTML-escaped, and the response has a strict
   `Content-Security-Policy`.
 - Review notes, the backend name of the scanned vehicle and any write action are not built.
+
+### 7.10 Missed and not admitted trucks, as built (0.14.0)
+
+Sometimes ANPR does not detect a truck, the driver takes it onto the platform anyway and scans at
+the kiosk. The kiosk reports the weighing and the controller has no cycle for it.
+
+- **Counted from the callback:** a kiosk `pass` that the controller refused with no visit to put
+  it in (`weighment_refused`, with `outcome`, `vehicleNo`, `weight`, `backendId`).
+- **Told apart by ANPR sightings.** From 0.14.0 `admission_rejected` is in the event file. A
+  sighting is an `admission_rejected` or a `cycle_started` plate within **5 minutes before or
+  after** the callback that agrees with the kiosk's number (exact, or the camera digits against the
+  kiosk's full number: `2614` and `2614HM`).
+  - **MISSED**: no sighting. ANPR did not detect the truck. Cause `not_detected`.
+  - **NOT_ADMITTED**: a sighting. ANPR sent the plate and the controller did not start a cycle.
+    The cause is the refusal reason (`bridge_busy`, `exit_end_high`, `platform_occupied`,
+    `waiting_turn`, and so on), so sensor and queue faults show up here and not as camera misses.
+  - **NO_CYCLE**: the callback is from before the first 0.14.0 start, so sightings were not
+    recorded and the cause is not known. This is only a transition for the first days.
+  - **REFUSED**: a failed weighing, or a callback for a truck that did have a cycle
+    (`late_window_expired`, `cycle_id_differs`, `already_resolved`). Listed, not counted as missed.
+- **Metrics:** total weighed = handled + missed + not admitted + NO_CYCLE. Missed and not admitted
+  are shown as a count of the total and a percentage. Different and Same stay a share of the
+  handled trucks, because only they have an expected id.
+- **Output:** the digest, the email (subject and body), the CSV (rows `MISSED`, `NOT_ADMITTED`,
+  `NO_CYCLE`, `REFUSED`, in time order with the visits, empty side and expected columns) and the
+  page (rows, totals, `?only=missed`).
+- **A repeat** of the same weighing (same backend id and weight) within 30 minutes is flagged
+  `duplicate` and still counted: every weighment is logged individually.
+- **Not covered:** a callback that never reached the controller (it was down), a placeholder
+  plate that was refused (it cannot agree with the kiosk number, so it shows as missed), and the
+  exit boom for a missed truck once booms are on (nothing opens it, it needs an operator).
 
 ## 8. Architecture, deploy and rollback
 

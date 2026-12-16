@@ -51,6 +51,18 @@ describe('the event file', () => {
     expect(b).toMatchObject({ seq: 2, ev: 'weighment_reported', scan: 'SAME', boot: a?.boot });
   });
 
+  it('keeps the ANPR refusals, so the checker can tell a missed truck from one that was not admitted', async () => {
+    const d = dir();
+    const w = writer(d);
+    w.record('admission_rejected', { vehicleNumber: '2614', side: 'LEFT', reason: 'bridge_busy' });
+    await w.stop();
+    expect(lines(join(d, 'events.jsonl'))[0]).toMatchObject({
+      ev: 'admission_rejected',
+      vehicleNumber: '2614',
+      reason: 'bridge_busy',
+    });
+  });
+
   it('ignores events that are not on the list', async () => {
     const d = dir();
     const w = writer(d);

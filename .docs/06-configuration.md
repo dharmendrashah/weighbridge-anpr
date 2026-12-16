@@ -200,8 +200,11 @@ so rely on NetBird and the site network to limit who that is. Rollout order is t
 ```
 
 It shows one site day: trucks weighed, how many scans differ (count and percentage), a row per
-truck with both codes, and the weighings that matched no truck. `?day=YYYY-MM-DD` picks the day,
-`?only=different` keeps the differences, and `/report.csv?day=…` downloads the CSV. It only reads.
+truck with both codes, and the kiosk weighings that had no cycle. `?day=YYYY-MM-DD` picks the day,
+`?only=different` keeps the differences, `?only=missed` keeps the trucks ANPR did not detect, and
+`/report.csv?day=…` downloads the CSV. It only reads. Kiosk weighings with no cycle are rows too:
+MISSED (ANPR sent no plate), NOT_ADMITTED (ANPR sent it and no cycle started), see
+[18](18-weighment-reconciliation.md) §7.10.
 The port is fixed and `deploy/docker-compose.yml` publishes it. It is plain HTTP, so keep it on the
 site network and NetBird; a token is only a guard against a stray visitor.
 

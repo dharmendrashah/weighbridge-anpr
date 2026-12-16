@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { renderDayPage } from '../../checker/page.js';
-import { dayReport, localDay, visitsCsv } from '../../checker/report.js';
+import { dayReport, localDay, reportCsv } from '../../checker/report.js';
 import { buildDay, parseEvents } from '../../checker/visits.js';
 
 /** The read-only page listens here. `deploy/docker-compose.yml` publishes the same number. */
@@ -82,7 +82,8 @@ export function createPageServer(d: PageServerDeps): FastifyInstance {
     if (day === null)
       return reply.code(400).type('text/plain').send('day must look like 2026-12-16');
     const today = localDay(d.now().toISOString(), d.timeZone);
-    const only = (request.query as { only?: unknown }).only === 'different';
+    const asked = (request.query as { only?: unknown }).only;
+    const only = asked === 'different' || asked === 'missed' ? asked : null;
     const html = renderDayPage(await load(day), {
       only,
       prev: shiftDay(day, -1),
@@ -105,7 +106,7 @@ export function createPageServer(d: PageServerDeps): FastifyInstance {
       .header('Cache-Control', 'no-store')
       .header('Content-Disposition', `attachment; filename="${d.weighbridgeId}-${day}.csv"`)
       .type('text/csv; charset=utf-8')
-      .send(visitsCsv(report.visits, d.timeZone));
+      .send(reportCsv(report));
   });
 
   return app;

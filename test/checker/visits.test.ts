@@ -172,6 +172,97 @@ describe('one visit per cycle', () => {
   });
 });
 
+const T = (hhmmss: string) => `2026-12-16T${hhmmss}.000Z`;
+const booted = (version = '0.14.0', ts = T('05:00:00')) => line('service_started', { version }, ts);
+const refusedPass = (fields: Record<string, unknown> = {}, ts = T('10:00:00')) =>
+  line(
+    'weighment_refused',
+    {
+      why: 'no_active_cycle',
+      outcome: 'pass',
+      vehicleNo: '8570MR',
+      weight: '20220',
+      backendId: '731e',
+      ...fields,
+    },
+    ts,
+  );
+const rejection = (plate: string, reason: string, ts: string) =>
+  line('admission_rejected', { vehicleNumber: plate, side: 'LEFT', reason }, ts);
+
+describe('a weighing with no cycle', () => {
+  it('is missed when ANPR sent no plate for that truck', () => {
+    const { orphans } = build(booted(), refusedPass());
+    expect(orphans[0]).toMatchObject({ kind: 'MISSED', cause: 'not_detected' });
+  });
+
+  it('is not admitted when ANPR sent the plate and the controller refused it', () => {
+    const { orphans } = build(
+      booted(),
+      rejection('8570', 'exit_end_high', T('09:58:00')),
+      refusedPass(),
+    );
+    expect(orphans[0]).toMatchObject({ kind: 'NOT_ADMITTED', cause: 'exit_end_high' });
+  });
+
+  it('matches the kiosk number to the camera digits, and a later sighting counts too', () => {
+    const later = build(booted(), refusedPass(), rejection('8570', 'bridge_busy', T('10:04:59')));
+    expect(later.orphans[0]).toMatchObject({ kind: 'NOT_ADMITTED', cause: 'bridge_busy' });
+    const exact = build(
+      booted(),
+      rejection('8570MR', 'waiting_turn', T('09:56:00')),
+      refusedPass(),
+    );
+    expect(exact.orphans[0]?.kind).toBe('NOT_ADMITTED');
+  });
+
+  it('ignores a sighting more than five minutes away, and one for another truck', () => {
+    const far = build(booted(), rejection('8570', 'bridge_busy', T('09:54:00')), refusedPass());
+    expect(far.orphans[0]?.kind).toBe('MISSED');
+    const late = build(booted(), refusedPass(), rejection('8570', 'bridge_busy', T('10:05:01')));
+    expect(late.orphans[0]?.kind).toBe('MISSED');
+    const other = build(booted(), rejection('8571', 'bridge_busy', T('09:59:00')), refusedPass());
+    expect(other.orphans[0]?.kind).toBe('MISSED');
+  });
+
+  it('is not admitted when a cycle for that plate started and ended just before', () => {
+    const { orphans } = build(
+      booted(),
+      start('c1', { vehicleNumber: '8570' }, T('09:57:00')),
+      line('cycle_aborted', { cycleId: 'c1', reason: 'position_timeout' }, T('09:59:00')),
+      refusedPass(),
+    );
+    expect(orphans[0]).toMatchObject({ kind: 'NOT_ADMITTED', cause: 'no_active_cycle' });
+  });
+
+  it('cannot be told apart before the controller recorded ANPR sightings (0.14.0)', () => {
+    expect(build(refusedPass()).orphans[0]?.kind).toBe('NO_CYCLE');
+    expect(build(booted('0.13.0'), refusedPass()).orphans[0]?.kind).toBe('NO_CYCLE');
+    expect(build(booted('0.14.0', T('11:00:00')), refusedPass()).orphans[0]?.kind).toBe('NO_CYCLE');
+    expect(build(booted('0.15.2'), refusedPass()).orphans[0]?.kind).toBe('MISSED');
+  });
+
+  it.each([
+    ['a failed weighing', { outcome: 'failed' }],
+    ['a late pass after the window', { why: 'late_window_expired' }],
+    ['a callback that carried another cycle id', { why: 'cycle_id_differs' }],
+    ['a second callback after the cycle ended', { why: 'already_resolved' }],
+  ])('is only refused, not a missed truck: %s', (_name, fields) => {
+    expect(build(booted(), refusedPass(fields)).orphans[0]?.kind).toBe('REFUSED');
+  });
+
+  it('flags the same weighing sent again within 30 minutes, and counts it', () => {
+    const { orphans } = build(
+      booted(),
+      refusedPass({}, T('10:00:00')),
+      refusedPass({}, T('10:20:00')),
+      refusedPass({}, T('11:00:00')),
+    );
+    expect(orphans.map((o) => o.flags)).toEqual([[], ['duplicate'], []]);
+    expect(orphans.map((o) => o.kind)).toEqual(['MISSED', 'MISSED', 'MISSED']);
+  });
+});
+
 describe('callbacks that belong to no visit', () => {
   it('are listed with the reason', () => {
     const { orphans } = build(

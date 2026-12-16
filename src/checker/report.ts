@@ -1,4 +1,4 @@
-import type { Orphan, Verdict, Visit } from './visits.js';
+import type { Orphan, OrphanKind, Verdict, Visit } from './visits.js';
 
 export interface DayReport {
   readonly day: string;
@@ -9,10 +9,18 @@ export interface DayReport {
   /** Weighed visits where both codes were present: SAME and DIFFERENT. */
   readonly checked: number;
   readonly counts: Readonly<Partial<Record<Verdict, number>>>;
-  /** Callbacks the controller refused with no visit to put them in. */
+  /** Kiosk weighings with no cycle where ANPR sent no plate for that truck. */
+  readonly missed: readonly Orphan[];
+  /** Kiosk weighings with no cycle where ANPR sent the plate and no cycle was started. */
+  readonly notAdmitted: readonly Orphan[];
+  /** Kiosk weighings with no cycle from before the cause was recorded. */
+  readonly unclassified: readonly Orphan[];
+  /** Other callbacks the controller refused: failed weighings and trucks that had a cycle. */
   readonly refused: number;
-  /** Those callbacks, for the page. */
+  /** Every callback with no visit, for the rows. */
   readonly unmatched: readonly Orphan[];
+  /** Everything the kiosk weighed: handled, missed, not admitted and unclassified. */
+  readonly total: number;
   readonly different: readonly Visit[];
   readonly visits: readonly Visit[];
 }
@@ -44,6 +52,7 @@ export function dayReport(input: {
   const { timeZone, day } = input;
   const visits = input.visits.filter((v) => localDay(v.startedAt, timeZone) === day);
   const unmatched = input.orphans.filter((o) => localDay(o.ts, timeZone) === day);
+  const ofKind = (kind: OrphanKind): Orphan[] => unmatched.filter((o) => o.kind === kind);
   const counts: Partial<Record<Verdict, number>> = {};
   for (const v of visits) counts[v.verdict] = (counts[v.verdict] ?? 0) + 1;
   const count = (list: readonly Verdict[]) => list.reduce((sum, k) => sum + (counts[k] ?? 0), 0);
@@ -54,8 +63,16 @@ export function dayReport(input: {
     weighed: count(WEIGHED),
     checked: count(['SAME', 'DIFFERENT']),
     counts,
-    refused: unmatched.length,
+    missed: ofKind('MISSED'),
+    notAdmitted: ofKind('NOT_ADMITTED'),
+    unclassified: ofKind('NO_CYCLE'),
+    refused: ofKind('REFUSED').length,
     unmatched,
+    total:
+      count(WEIGHED) +
+      ofKind('MISSED').length +
+      ofKind('NOT_ADMITTED').length +
+      ofKind('NO_CYCLE').length,
     different: visits.filter((v) => v.verdict === 'DIFFERENT'),
     visits,
   };
@@ -66,21 +83,32 @@ const plural = (n: number, one: string, many: string): string =>
 const shortCode = (code: string | null): string => (code === null ? 'none' : code.slice(0, 8));
 const percent = (part: number, whole: number): string => `${((part / whole) * 100).toFixed(1)}%`;
 const count = (r: DayReport, verdict: Verdict): number => r.counts[verdict] ?? 0;
+const share = (part: number, whole: number): string =>
+  `${String(part)} of ${String(whole)} (${percent(part, whole)})`;
 
 const differentLine = (v: Visit, timeZone: string): string =>
   `${v.plate} at ${localTime(v.startedAt, timeZone)} weighed code ${shortCode(v.scannedBackendId)}, expected ${shortCode(v.expectedBackendId)}`;
 
-const isEmpty = (r: DayReport): boolean => r.visits.length === 0 && r.refused === 0;
+const orphanLine = (o: Orphan, timeZone: string): string =>
+  `${o.vehicleNo ?? 'no number'} at ${localTime(o.ts, timeZone)}, weight ${o.weight ?? 'none'}${o.flags.includes('duplicate') ? ', repeat of an earlier weighing' : ''}`;
+
+const isEmpty = (r: DayReport): boolean => r.visits.length === 0 && r.unmatched.length === 0;
 
 /** One line, plain words: a WhatsApp template variable cannot hold more. */
 export function digestLine(r: DayReport): string {
   const head = `${r.weighbridgeId} ${r.day}:`;
   if (isEmpty(r)) return `${head} no trucks weighed.`;
-  const parts = [`${head} ${plural(r.weighed, 'truck', 'trucks')} weighed.`];
+  const parts = [`${head} ${plural(r.total, 'truck', 'trucks')} weighed.`];
   if (r.weighed > 0) {
     parts.push(
-      `Different: ${String(count(r, 'DIFFERENT'))} of ${String(r.weighed)} (${percent(count(r, 'DIFFERENT'), r.weighed)}).`,
+      `Different: ${String(count(r, 'DIFFERENT'))} of ${String(r.weighed)} handled (${percent(count(r, 'DIFFERENT'), r.weighed)}).`,
       `Same: ${String(count(r, 'SAME'))}.`,
+    );
+  }
+  if (r.total > 0) {
+    parts.push(
+      `Missed: ${share(r.missed.length, r.total)}.`,
+      `Not admitted: ${share(r.notAdmitted.length, r.total)}.`,
     );
   }
   if (count(r, 'NO_EXPECTED_ID') > 0)
@@ -90,10 +118,17 @@ export function digestLine(r: DayReport): string {
   if (count(r, 'WEIGH_FAILED') > 0)
     parts.push(`${String(count(r, 'WEIGH_FAILED'))} failed to weigh.`);
   if (count(r, 'NOT_WEIGHED') > 0) parts.push(`${String(count(r, 'NOT_WEIGHED'))} not weighed.`);
+  if (r.unclassified.length > 0) {
+    parts.push(`${String(r.unclassified.length)} had no cycle and the cause was not recorded.`);
+  }
   if (r.refused > 0) {
     parts.push(`${plural(r.refused, 'weighing was', 'weighings were')} not matched to a truck.`);
   }
   for (const v of r.different) parts.push(`${differentLine(v, r.timeZone)}.`);
+  for (const o of r.missed)
+    parts.push(
+      `${o.vehicleNo ?? 'No number'} missed at ${localTime(o.ts, r.timeZone)}, weight ${o.weight ?? 'none'}.`,
+    );
   return parts.join(' ');
 }
 
@@ -103,7 +138,7 @@ export interface Mail {
   readonly attachment: { readonly name: string; readonly content: string };
 }
 
-/** The day as an email: the totals one per line, then each scan that differs, and the CSV. */
+/** The day as an email: the totals one per line, then each truck that needs a look, and the CSV. */
 export function emailMessage(r: DayReport, csv: string): Mail {
   const attachment = { name: `${r.weighbridgeId}-${r.day}.csv`, content: csv };
   const head = `${r.weighbridgeId} ${r.day}`;
@@ -111,14 +146,28 @@ export function emailMessage(r: DayReport, csv: string): Mail {
     return { subject: `${head}: no trucks weighed`, text: 'No trucks weighed.', attachment };
 
   const different = count(r, 'DIFFERENT');
-  const lines = [head, '', `Trucks weighed: ${String(r.weighed)}`];
-  let subject = `${head}: ${plural(r.weighed, 'truck', 'trucks')} weighed`;
+  const lines = [head, '', `Trucks weighed: ${String(r.total)}`];
+  let subject = `${head}: ${plural(r.total, 'truck', 'trucks')} weighed`;
+  if (r.total > 0) lines.push(`Handled by the controller: ${String(r.weighed)}`);
   if (r.weighed > 0) {
-    subject = `${head}: ${String(different)} of ${String(r.weighed)} weighed trucks differ (${percent(different, r.weighed)})`;
+    subject = `${head}: ${String(different)} of ${String(r.weighed)} handled trucks differ (${percent(different, r.weighed)})`;
     const same = count(r, 'SAME');
     lines.push(
-      `Different scan: ${String(different)} of ${String(r.weighed)} (${percent(different, r.weighed)})`,
-      `Same scan: ${String(same)} of ${String(r.weighed)} (${percent(same, r.weighed)})`,
+      `Different scan: ${String(different)} of ${String(r.weighed)} handled (${percent(different, r.weighed)})`,
+      `Same scan: ${String(same)} of ${String(r.weighed)} handled (${percent(same, r.weighed)})`,
+    );
+  }
+  if (r.total > 0) {
+    lines.push(
+      `Missed (ANPR did not detect the truck): ${share(r.missed.length, r.total)}`,
+      `Not admitted (ANPR saw the truck, no cycle was started): ${share(r.notAdmitted.length, r.total)}`,
+    );
+  }
+  if (r.missed.length > 0) subject += `, ${String(r.missed.length)} missed`;
+  if (r.notAdmitted.length > 0) subject += `, ${String(r.notAdmitted.length)} not admitted`;
+  if (r.unclassified.length > 0) {
+    lines.push(
+      `No cycle, cause not recorded (before ANPR sightings were kept): ${String(r.unclassified.length)}`,
     );
   }
   const noExpected = count(r, 'NO_EXPECTED_ID');
@@ -131,13 +180,68 @@ export function emailMessage(r: DayReport, csv: string): Mail {
   if (count(r, 'WEIGH_FAILED') > 0)
     lines.push(`Failed to weigh: ${String(count(r, 'WEIGH_FAILED'))}`);
   if (count(r, 'NOT_WEIGHED') > 0) lines.push(`Not weighed: ${String(count(r, 'NOT_WEIGHED'))}`);
-  if (r.refused > 0) lines.push(`Weighings not matched to a truck: ${String(r.refused)}`);
+  if (r.refused > 0) lines.push(`Other weighings not matched to a truck: ${String(r.refused)}`);
   if (r.different.length > 0) {
     lines.push('', 'Scans that differ:');
     for (const v of r.different) lines.push(`- ${differentLine(v, r.timeZone)}`);
   }
+  if (r.missed.length > 0) {
+    lines.push('', 'Missed trucks:');
+    for (const o of r.missed) lines.push(`- ${orphanLine(o, r.timeZone)}`);
+  }
+  if (r.notAdmitted.length > 0) {
+    lines.push('', 'Not admitted trucks:');
+    for (const o of r.notAdmitted) {
+      lines.push(`- ${orphanLine(o, r.timeZone)}, ANPR saw it, refused: ${o.cause}`);
+    }
+  }
   lines.push('', 'Every truck of the day is in the attached CSV.');
   return { subject, text: lines.join('\n'), attachment };
+}
+
+export type RowResult = Verdict | OrphanKind;
+
+/** One line of the day: a truck with a cycle, or a kiosk weighing with none. */
+export interface Row {
+  readonly ts: string;
+  readonly side: string;
+  readonly plate: string;
+  readonly result: RowResult;
+  readonly why: string | null;
+  readonly expectedNumber: string | null;
+  readonly expectedCode: string | null;
+  readonly scannedCode: string | null;
+  readonly weight: string | null;
+  readonly flags: readonly string[];
+}
+
+/** The day in time order, for the page and the CSV. */
+export function dayRows(r: DayReport): Row[] {
+  const fromVisits = r.visits.map((v): Row => ({
+    ts: v.startedAt,
+    side: v.side,
+    plate: v.plate,
+    result: v.verdict,
+    why: v.why,
+    expectedNumber: v.expectedVehicleNumber,
+    expectedCode: v.expectedBackendId,
+    scannedCode: v.scannedBackendId,
+    weight: v.weight,
+    flags: v.flags,
+  }));
+  const fromOrphans = r.unmatched.map((o): Row => ({
+    ts: o.ts,
+    side: '',
+    plate: o.vehicleNo ?? '',
+    result: o.kind,
+    why: o.cause,
+    expectedNumber: null,
+    expectedCode: null,
+    scannedCode: o.backendId,
+    weight: o.weight,
+    flags: o.flags,
+  }));
+  return [...fromVisits, ...fromOrphans].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
 }
 
 const COLUMNS =
@@ -150,20 +254,20 @@ const cell = (value: string | null): string => {
   return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 
-export function visitsCsv(visits: readonly Visit[], timeZone: string): string {
-  const rows = visits.map((v) =>
+export function reportCsv(r: DayReport): string {
+  const rows = dayRows(r).map((row) =>
     [
-      localDay(v.startedAt, timeZone),
-      localTime(v.startedAt, timeZone),
-      v.side,
-      v.plate,
-      v.verdict,
-      v.why,
-      v.expectedVehicleNumber,
-      v.expectedBackendId,
-      v.scannedBackendId,
-      v.weight,
-      v.flags.join(' '),
+      localDay(row.ts, r.timeZone),
+      localTime(row.ts, r.timeZone),
+      row.side,
+      row.plate,
+      row.result,
+      row.why,
+      row.expectedNumber,
+      row.expectedCode,
+      row.scannedCode,
+      row.weight,
+      row.flags.join(' '),
     ]
       .map(cell)
       .join(','),

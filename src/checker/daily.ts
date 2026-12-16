@@ -1,5 +1,5 @@
 import { buildDay, parseEvents } from './visits.js';
-import { dayReport, emailMessage, localDay, visitsCsv, type Mail } from './report.js';
+import { dayReport, emailMessage, localDay, reportCsv, type Mail } from './report.js';
 
 export interface DailyDeps {
   readonly now: () => Date;
@@ -32,7 +32,7 @@ export async function dayMail(
     timeZone: d.timeZone,
     weighbridgeId: d.weighbridgeId,
   });
-  return emailMessage(report, visitsCsv(report.visits, d.timeZone));
+  return emailMessage(report, reportCsv(report));
 }
 
 const localClock = (date: Date, timeZone: string): string =>

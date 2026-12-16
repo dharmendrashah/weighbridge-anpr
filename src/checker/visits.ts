@@ -28,13 +28,104 @@ export interface Visit {
   readonly flags: readonly string[];
 }
 
+/**
+ * What a kiosk weighing with no cycle was:
+ * - MISSED: ANPR sent no plate for that truck around then.
+ * - NOT_ADMITTED: ANPR did send it and the controller did not start a cycle.
+ * - NO_CYCLE: from before the controller recorded ANPR sightings, so the cause is not known.
+ * - REFUSED: a failed weighing, or a callback for a truck that had a cycle.
+ */
+export type OrphanKind = 'MISSED' | 'NOT_ADMITTED' | 'NO_CYCLE' | 'REFUSED';
+
 /** A callback the controller refused with no visit to put it in. */
 export interface Orphan {
   readonly ts: string;
   readonly why: string;
+  readonly outcome: string | null;
   readonly vehicleNo: string | null;
   readonly weight: string | null;
   readonly backendId: string | null;
+  readonly kind: OrphanKind;
+  /** `not_detected` for MISSED, the refusal reason for NOT_ADMITTED, else the callback's `why`. */
+  readonly cause: string;
+  readonly flags: readonly string[];
+}
+
+/** From 0.14.0 the event file holds `admission_rejected`, so a sighting can be looked for. */
+const SIGHTINGS_FROM: readonly [number, number] = [0, 14];
+const SIGHTING_WINDOW_MS = 5 * 60 * 1000;
+const DUPLICATE_WINDOW_MS = 30 * 60 * 1000;
+/** The callback itself says a cycle existed for this truck, so it was not missed. */
+const HAD_A_CYCLE: ReadonlySet<string> = new Set([
+  'late_window_expired',
+  'cycle_id_differs',
+  'already_resolved',
+]);
+
+interface Sighting {
+  readonly ms: number;
+  readonly plate: string;
+  readonly reason: string | null;
+}
+type RawOrphan = Omit<Orphan, 'kind' | 'cause' | 'flags'>;
+
+const plateKey = (raw: string): string => {
+  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return /^[0-9]+$/.test(cleaned) ? cleaned.replace(/^0+/, '') || '0' : cleaned;
+};
+
+/** The kiosk sends the full number, ANPR often only its digits: `2614HM` agrees with `2614`. */
+const samePlate = (camera: string, kiosk: string): boolean => {
+  const cameraKey = plateKey(camera);
+  const kioskKey = plateKey(kiosk);
+  if (cameraKey === kioskKey) return true;
+  const digits = kioskKey.replace(/[^0-9]/g, '').replace(/^0+/, '');
+  return /^[0-9]+$/.test(cameraKey) && digits === cameraKey;
+};
+
+const atLeast = (version: string, [major, minor]: readonly [number, number]): boolean => {
+  const [a, b] = version.split('.').map((n) => Number.parseInt(n, 10));
+  return a !== undefined && b !== undefined && (a > major || (a === major && b >= minor));
+};
+
+function classify(
+  raw: readonly RawOrphan[],
+  sightings: readonly Sighting[],
+  recordedFromMs: number | null,
+): Orphan[] {
+  const out: Orphan[] = [];
+  for (const o of raw) {
+    const ms = Date.parse(o.ts);
+    const near =
+      o.vehicleNo === null
+        ? []
+        : sightings
+            .filter(
+              (s) =>
+                Math.abs(s.ms - ms) <= SIGHTING_WINDOW_MS && samePlate(s.plate, o.vehicleNo ?? ''),
+            )
+            .sort((a, b) => Math.abs(a.ms - ms) - Math.abs(b.ms - ms));
+    let kind: OrphanKind;
+    let cause = o.why;
+    if (o.outcome !== 'pass' || HAD_A_CYCLE.has(o.why)) kind = 'REFUSED';
+    else if (recordedFromMs === null || ms < recordedFromMs) kind = 'NO_CYCLE';
+    else if (near.length > 0) {
+      kind = 'NOT_ADMITTED';
+      cause = near.find((s) => s.reason !== null)?.reason ?? o.why;
+    } else {
+      kind = 'MISSED';
+      cause = 'not_detected';
+    }
+    const repeat = out.some(
+      (p) =>
+        p.kind === kind &&
+        p.backendId === o.backendId &&
+        p.weight === o.weight &&
+        ms - Date.parse(p.ts) <= DUPLICATE_WINDOW_MS,
+    );
+    out.push({ ...o, kind, cause, flags: repeat ? ['duplicate'] : [] });
+  }
+  return out;
 }
 
 const PASS_RESULTS: ReadonlySet<string> = new Set([
@@ -73,7 +164,9 @@ type Building = { -readonly [K in Exclude<keyof Visit, 'flags'>]: Visit[K] } & {
 export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orphans: Orphan[] } {
   const visits = new Map<string, Building>();
   const open = new Set<string>();
-  const orphans: Orphan[] = [];
+  const rawOrphans: RawOrphan[] = [];
+  const sightings: Sighting[] = [];
+  let recordedFromMs: number | null = null;
 
   const flag = (visit: Building | undefined, name: string): void => {
     if (visit !== undefined && !visit.flags.includes(name)) visit.flags.push(name);
@@ -90,7 +183,11 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
     const cycleId = text(f.cycleId);
     const visit = cycleId === null ? undefined : visits.get(cycleId);
     switch (ev) {
-      case 'service_started':
+      case 'service_started': {
+        const version = text(f.version);
+        if (recordedFromMs === null && version !== null && atLeast(version, SIGHTINGS_FROM)) {
+          recordedFromMs = Date.parse(ts);
+        }
         for (const id of open) {
           const v = visits.get(id);
           if (v?.verdict === 'OPEN') {
@@ -100,7 +197,16 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
         }
         open.clear();
         break;
+      }
+      case 'admission_rejected':
+        sightings.push({
+          ms: Date.parse(ts),
+          plate: text(f.vehicleNumber) ?? '',
+          reason: text(f.reason),
+        });
+        break;
       case 'cycle_started':
+        sightings.push({ ms: Date.parse(ts), plate: text(f.vehicleNumber) ?? '', reason: null });
         if (cycleId === null) break;
         visits.set(cycleId, {
           cycleId,
@@ -159,9 +265,10 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
           flag(target, sameId ? 'duplicate_callback' : 'multi_backend_id');
           break;
         }
-        orphans.push({
+        rawOrphans.push({
           ts,
           why: text(f.why) ?? 'unknown',
+          outcome: text(f.outcome),
           vehicleNo: text(f.vehicleNo),
           weight: text(f.weight),
           backendId: text(f.backendId),
@@ -172,5 +279,5 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
         break;
     }
   }
-  return { visits: [...visits.values()], orphans };
+  return { visits: [...visits.values()], orphans: classify(rawOrphans, sightings, recordedFromMs) };
 }

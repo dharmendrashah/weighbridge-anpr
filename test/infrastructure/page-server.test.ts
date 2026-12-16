@@ -113,6 +113,43 @@ describe('the page server', () => {
     expect(r.body).not.toContain('Next day');
   });
 
+  it('shows a missed truck in the page and the CSV, and filters on it', async () => {
+    const text = [
+      JSON.stringify({
+        v: 1,
+        seq: 1,
+        boot: 'b',
+        ts: '2026-12-15T05:00:00Z',
+        ev: 'service_started',
+        version: '0.14.0',
+      }),
+      JSON.stringify({
+        v: 1,
+        seq: 2,
+        boot: 'b',
+        ts: '2026-12-15T06:00:00Z',
+        ev: 'weighment_refused',
+        why: 'no_active_cycle',
+        outcome: 'pass',
+        vehicleNo: '8570MR',
+        weight: '20220',
+        backendId: '731e',
+      }),
+    ].join('\n');
+    const a = server(text);
+    const page = await a.inject({
+      method: 'GET',
+      url: '/?day=2026-12-15&only=missed',
+      headers: GOOD,
+    });
+    expect(page.body).toContain('8570MR');
+    expect(page.body).toContain('1 of 1');
+    const csv = await a.inject({ method: 'GET', url: '/report.csv?day=2026-12-15', headers: GOOD });
+    expect(csv.body.split('\n')[1]).toBe(
+      '2026-12-15,10:00,,8570MR,MISSED,not_detected,,,731e,20220,',
+    );
+  });
+
   it('only=different filters the rows', async () => {
     const r = await server().inject({
       method: 'GET',

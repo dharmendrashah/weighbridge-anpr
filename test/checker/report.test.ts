@@ -4,7 +4,7 @@ import {
   dayReport,
   emailMessage,
   localDay,
-  visitsCsv,
+  reportCsv,
 } from '../../src/checker/report.js';
 import type { Orphan, Visit, Verdict } from '../../src/checker/visits.js';
 
@@ -28,8 +28,16 @@ const orphan = (over: Partial<Orphan> = {}): Orphan => ({
   vehicleNo: '1543YB',
   weight: '19840',
   backendId: 'db8c',
+  outcome: 'pass',
+  kind: 'REFUSED',
+  cause: 'no_active_cycle',
+  flags: [],
   ...over,
 });
+const missed = (over: Partial<Orphan> = {}): Orphan =>
+  orphan({ kind: 'MISSED', cause: 'not_detected', vehicleNo: '8570MR', weight: '20220', ...over });
+const notAdmitted = (over: Partial<Orphan> = {}): Orphan =>
+  orphan({ kind: 'NOT_ADMITTED', cause: 'exit_end_high', vehicleNo: '8474BA', ...over });
 const report = (visits: Visit[], orphans: Orphan[] = [], day = '2026-12-16') =>
   dayReport({ visits, orphans, day, timeZone: TZ, weighbridgeId: 'WB02' });
 
@@ -62,6 +70,29 @@ describe('the day report', () => {
     });
     expect(r.different.map((v) => v.scannedBackendId)).toEqual(['91cf0000-1111']);
   });
+
+  it('counts missed and not admitted trucks, and totals everything the kiosk weighed', () => {
+    const r = report(
+      [
+        visit({ verdict: 'SAME' }),
+        visit({ verdict: 'DIFFERENT' }),
+        visit({ verdict: 'NOT_WEIGHED' }),
+      ],
+      [
+        missed(),
+        notAdmitted(),
+        notAdmitted(),
+        orphan({ kind: 'NO_CYCLE' }),
+        orphan({ outcome: 'failed' }),
+      ],
+    );
+    expect(r.weighed).toBe(2);
+    expect(r.missed).toHaveLength(1);
+    expect(r.notAdmitted).toHaveLength(2);
+    expect(r.unclassified).toHaveLength(1);
+    expect(r.refused).toBe(1);
+    expect(r.total).toBe(6);
+  });
 });
 
 describe('the digest', () => {
@@ -88,7 +119,7 @@ describe('the digest', () => {
     );
     expect(line).not.toContain('\n');
     expect(line).toContain(
-      'WB02 2026-12-16: 3 trucks weighed. Different: 1 of 3 (33.3%). Same: 1.',
+      'WB02 2026-12-16: 3 trucks weighed. Different: 1 of 3 handled (33.3%). Same: 1. Missed: 0 of 3 (0.0%). Not admitted: 0 of 3 (0.0%).',
     );
     expect(line).toContain('1 had no expected code.');
     expect(line).toContain('1 not weighed.');
@@ -97,7 +128,35 @@ describe('the digest', () => {
   });
 
   it('shows the percentage even for one truck, and 0% when none differ', () => {
-    expect(digestLine(report([visit({ verdict: 'SAME' })]))).toContain('Different: 0 of 1 (0.0%).');
+    expect(digestLine(report([visit({ verdict: 'SAME' })]))).toContain(
+      'Different: 0 of 1 handled (0.0%).',
+    );
+  });
+
+  it('counts the missed and not admitted trucks in the total, as a share of it', () => {
+    const line = digestLine(
+      report(
+        [visit({ verdict: 'SAME' }), visit({ verdict: 'DIFFERENT' })],
+        [missed(), notAdmitted()],
+      ),
+    );
+    expect(line).toContain(
+      '4 trucks weighed. Different: 1 of 2 handled (50.0%). Same: 1. Missed: 1 of 4 (25.0%). Not admitted: 1 of 4 (25.0%).',
+    );
+    expect(line).toContain('8570MR missed at 11:00, weight 20220.');
+  });
+
+  it('reports a day with only missed trucks', () => {
+    const line = digestLine(report([], [missed()]));
+    expect(line).toContain('1 truck weighed.');
+    expect(line).toContain('Missed: 1 of 1 (100.0%).');
+    expect(line).not.toContain('Different');
+  });
+
+  it('says the cause is not known for weighings from before it was recorded', () => {
+    expect(digestLine(report([], [orphan({ kind: 'NO_CYCLE' })]))).toContain(
+      '1 had no cycle and the cause was not recorded.',
+    );
   });
 
   it('uses no word that accuses', () => {
@@ -128,7 +187,17 @@ describe('the email', () => {
 
   it('puts the difference count and percentage in the subject', () => {
     expect(emailMessage(day(), 'x').subject).toBe(
-      'WB02 2026-12-16: 1 of 6 weighed trucks differ (16.7%)',
+      'WB02 2026-12-16: 1 of 6 handled trucks differ (16.7%)',
+    );
+    const more = report(
+      [visit({ verdict: 'SAME' }), visit({ verdict: 'DIFFERENT' })],
+      [missed(), missed(), notAdmitted()],
+    );
+    expect(emailMessage(more, 'x').subject).toBe(
+      'WB02 2026-12-16: 1 of 2 handled trucks differ (50.0%), 2 missed, 1 not admitted',
+    );
+    expect(emailMessage(report([], [missed()]), 'x').subject).toBe(
+      'WB02 2026-12-16: 1 truck weighed, 1 missed',
     );
     expect(emailMessage(report([]), 'x').subject).toBe('WB02 2026-12-16: no trucks weighed');
   });
@@ -138,14 +207,28 @@ describe('the email', () => {
     expect(text.split('\n')).toEqual(
       expect.arrayContaining([
         'Trucks weighed: 6',
-        'Different scan: 1 of 6 (16.7%)',
-        'Same scan: 3 of 6 (50.0%)',
+        'Handled by the controller: 6',
+        'Different scan: 1 of 6 handled (16.7%)',
+        'Same scan: 3 of 6 handled (50.0%)',
+        'Missed (ANPR did not detect the truck): 0 of 6 (0.0%)',
+        'Not admitted (ANPR saw the truck, no cycle was started): 0 of 6 (0.0%)',
         'Could not check: 2 (no expected code 1, no scanned code 1)',
         'Not weighed: 1',
-        'Weighings not matched to a truck: 1',
+        'Other weighings not matched to a truck: 1',
         '- 5840 at 10:30 weighed code 91cf0000, expected ab24acd3',
       ]),
     );
+  });
+
+  it('lists each missed and not admitted truck with the weight and the cause', () => {
+    const { text } = emailMessage(
+      report([visit({ verdict: 'SAME' })], [missed(), notAdmitted()]),
+      'x',
+    );
+    expect(text).toContain('Trucks weighed: 3');
+    expect(text).toContain('Missed (ANPR did not detect the truck): 1 of 3 (33.3%)');
+    expect(text).toContain('- 8570MR at 11:00, weight 20220');
+    expect(text).toContain('- 8474BA at 11:00, weight 19840, ANPR saw it, refused: exit_end_high');
   });
 
   it('attaches the CSV under a name with the weighbridge and the day', () => {
@@ -156,8 +239,11 @@ describe('the email', () => {
 });
 
 describe('the CSV', () => {
+  const csv = (visits: Visit[], orphans: Orphan[] = []) =>
+    reportCsv(report(visits, orphans)).split('\n');
+
   it('has a header and one row per visit in local time', () => {
-    const rows = visitsCsv([visit({ verdict: 'SAME', flags: ['late_pass'] })], TZ).split('\n');
+    const rows = csv([visit({ verdict: 'SAME', flags: ['late_pass'] })]);
     expect(rows[0]).toBe(
       'day,time,side,plate,result,why,expected_number,expected_code,scanned_code,weight,flags',
     );
@@ -166,11 +252,32 @@ describe('the CSV', () => {
     );
   });
 
+  it('adds a row for each weighing with no cycle, in time order with the visits', () => {
+    const rows = csv(
+      [visit({ verdict: 'SAME' })],
+      [
+        missed({ ts: '2026-12-16T05:00:00.000Z', backendId: '731e' }),
+        notAdmitted({ ts: '2026-12-16T07:00:00.000Z', flags: ['duplicate'] }),
+        orphan({ ts: '2026-12-16T08:00:00.000Z' }),
+      ],
+    );
+    expect(rows).toHaveLength(5);
+    expect(rows[1]).toBe('2026-12-16,09:00,,8570MR,MISSED,not_detected,,,731e,20220,');
+    expect(rows[2]).toBe(
+      '2026-12-16,10:30,LEFT,3422,SAME,,3422YB,ab24acd3-451b,ab24acd3-451b,19820,',
+    );
+    expect(rows[3]).toBe(
+      '2026-12-16,11:00,,8474BA,NOT_ADMITTED,exit_end_high,,,db8c,19840,duplicate',
+    );
+    expect(rows[4]).toContain(',REFUSED,no_active_cycle,');
+  });
+
+  it('writes NO_CYCLE for a weighing from before sightings were recorded', () => {
+    expect(csv([], [orphan({ kind: 'NO_CYCLE' })])[1]).toContain(',NO_CYCLE,no_active_cycle,');
+  });
+
   it('quotes a comma and defuses a spreadsheet formula', () => {
-    const rows = visitsCsv(
-      [visit({ verdict: 'NOT_WEIGHED', why: 'a,b', plate: '=1+1' })],
-      TZ,
-    ).split('\n');
+    const rows = csv([visit({ verdict: 'NOT_WEIGHED', why: 'a,b', plate: '=1+1' })]);
     expect(rows[1]).toContain(",'=1+1,");
     expect(rows[1]).toContain('"a,b"');
   });
