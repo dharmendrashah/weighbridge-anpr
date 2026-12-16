@@ -19,6 +19,7 @@ usage: wb-controller <command>
                          refused while a vehicle cycle is running, unless --force
   watchman               what is wrong right now, in plain words (exit 0 none, 1 problems, 2 no answer)
   logs [docker-logs-args]   e.g. logs -f
+  saved-logs             logs of earlier versions, kept across updates (one .log.gz per container)
   tui [--readonly] [--operator <name>]
   bench <command>        commissioning tool (barrier and kiosk need the service stopped)
   config                 edit config.json, validate it, offer a restart
@@ -118,9 +119,24 @@ cmd_up() {
   compose up -d --remove-orphans
 }
 
+# An update replaces the container, and Docker deletes its logs with it. So the logs are written to
+# $WB_HOME/logs/<container id>.log.gz each time the service stops. Same container, same file, so
+# nothing is saved twice. Only the newest SAVED_LOGS files are kept.
+SAVED_LOGS=20
+save_logs() {
+  local id dir="$WB_HOME/logs"
+  id="$(docker inspect -f '{{.Id}}' "$CONTAINER" 2>/dev/null)" || return 0
+  mkdir -p "$dir"
+  docker logs "$CONTAINER" 2>&1 | gzip >"$dir/${id:0:12}.log.gz.new" || { rm -f "$dir/${id:0:12}.log.gz.new"; return 0; }
+  mv "$dir/${id:0:12}.log.gz.new" "$dir/${id:0:12}.log.gz"
+  # shellcheck disable=SC2012 # the names are our own, hex ids
+  ls -1t "$dir"/*.log.gz 2>/dev/null | tail -n +$((SAVED_LOGS + 1)) | xargs -r rm -f
+}
+
 cmd_down() {
   docker info >/dev/null 2>&1 || return 0
   compose stop -t 15
+  save_logs || true
 }
 
 cmd_restart() {
@@ -361,6 +377,7 @@ main() {
     stop) guard_idle "${1:-}"; systemctl stop "$UNIT"; say "stopped" ;;
     restart) cmd_restart "${1:-}" ;;
     logs) cmd_logs "$@" ;;
+    saved-logs) ls -lt "$WB_HOME/logs" 2>/dev/null || say "no saved logs yet" ;;
     tui) cmd_tui "$@" ;;
     bench) cmd_bench "$@" ;;
     config) cmd_config ;;

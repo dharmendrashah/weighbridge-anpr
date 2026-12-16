@@ -213,14 +213,15 @@ Needs Linux with systemd on amd64 or arm64. The script is safe to run again.
 It installs Docker if missing, verifies the release files against
 `SHA256SUMS`, pulls the image, and lays out:
 
-| Path                                                                | What                                                                       |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `/opt/wb-controller/docker-compose.yml`, `docker-compose.audio.yml` | production compose (audio file is used only if `/dev/snd` exists)          |
-| `/opt/wb-controller/.env`                                           | `WB_VERSION`, `WB_PREVIOUS`, image, repo. Written by the tooling           |
-| `/opt/wb-controller/config/config.json`                             | the site config. Created once, never overwritten, mode 600, owner uid 1000 |
-| `/usr/local/bin/wb-controller`                                      | the operations CLI                                                         |
-| `/etc/systemd/system/wb-controller.service`                         | start at boot                                                              |
-| `/etc/systemd/system/wb-controller-update.{service,timer}`          | auto-update, every minute                                                  |
+| Path                                                                | What                                                                                                                                                                                   |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/opt/wb-controller/docker-compose.yml`, `docker-compose.audio.yml` | production compose (audio file is used only if `/dev/snd` exists)                                                                                                                      |
+| `/opt/wb-controller/.env`                                           | `WB_VERSION`, `WB_PREVIOUS`, image, repo. Written by the tooling                                                                                                                       |
+| `/opt/wb-controller/logs/<container id>.log.gz`                     | the logs of each earlier container, written when the service stops (an update deletes the container and its Docker logs). The newest 20 are kept. List with `wb-controller saved-logs` |
+| `/opt/wb-controller/config/config.json`                             | the site config. Created once, never overwritten, mode 600, owner uid 1000                                                                                                             |
+| `/usr/local/bin/wb-controller`                                      | the operations CLI                                                                                                                                                                     |
+| `/etc/systemd/system/wb-controller.service`                         | start at boot                                                                                                                                                                          |
+| `/etc/systemd/system/wb-controller-update.{service,timer}`          | auto-update, every minute                                                                                                                                                              |
 
 A first install does **not** start the controller: the example config points at
 reference addresses. It prints the generated ANPR bearer token; the operator
