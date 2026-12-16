@@ -1,21 +1,23 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT for owner approval (2026-12-16). Not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
-style, plain-reading); their findings are folded in (§17). Releases here are
+style, plain-reading); their findings are folded in (§17). v2 adds the owner's
+answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
+can send the backend id, and the backend sample (§10). Releases here are
 proposals; [15](15-execution-plan.md) wins on any conflict once they are added
-there. New questions are **Q28 to Q38** (§16) and move to
+there. New questions are **Q28 to Q41** (§16) and move to
 [11](11-open-questions.md) on approval.
 
 ## 0. What the owner is asked to approve
 
-| #   | Ask                                                                                                  | Default if you do not answer                    |
-| --- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| A   | Build **stage 0** only first: record every kiosk callback, including refused ones. Nothing else yet. | Yes. It changes no barrier, no answer.          |
-| B   | Decide, after the numbers, what a **different plate** should do: just count, warn, or block (§6).    | Count and warn. Never block until you decide.   |
-| C   | Allow a second, optional service on each Jetson that stores visits and shows a page (D10 to D12).    | Not built until stage 0 shows it is worth it.   |
-| D   | Say who may see plates and weights on the page, and from where (Q33).                                | Only on the Jetson itself, read only, no login. |
-| E   | Give us the backend call that returns the scanned vehicle for a `backendId` (Q28).                   | Stage 2 and 3 stay blocked.                     |
+| #   | Ask                                                                                                                                                                                                                        | Default if you do not answer                                           |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| A   | Build **stage 0** first: record every kiosk callback with the reason for any refusal, and compare the **backend id** the kiosk reports with the one ANPR sent. It changes no barrier and no answer. Needs ANPR to send it. | Yes.                                                                   |
+| B   | Decide what a **different** scan should do: only count, count and send a WhatsApp alert, or hold the exit barrier for an operator (§6).                                                                                    | Count in the log and `/status`. No alert and no hold until you say so. |
+| C   | Allow a second, optional service on each Jetson that asks the backend who was scanned, stores visits and shows a page (D10 to D12, D14).                                                                                   | Not built until stage 0's numbers show it is worth it.                 |
+| D   | Say who may see plates and weights on the page, and from where (Q33).                                                                                                                                                      | Only on the Jetson itself, read only, no login.                        |
+| E   | Backend URL and credential for the by-id call (Q28). The sample body is enough to design the reader.                                                                                                                       | Stages 2 and 3 are built against a fake until you give it.             |
 
 **One thing to know before you sign.** A page with no login shows plates and
 weights to anyone who can reach it, and, if it can write notes, lets that person
@@ -24,107 +26,130 @@ default**, and send the owner a **daily WhatsApp summary** instead (D12).
 
 ## 1. The goal and the real risk
 
-After every weighment, answer one question: **is the vehicle the kiosk weighed the
-same vehicle the camera saw?** Then show the owner how often that is true and list
-the visits that need a human look.
+After every weighment, answer one question: **did the kiosk weigh the same vehicle
+the camera saw?** The kiosk cannot tell us (§3, F2), so we compare the two
+**backend ids**: the one ANPR found for the truck on the bridge, and the one the
+kiosk reports after weighing. Then show the owner how often they agree and list the
+visits that need a human look.
 
 Risks in order of cost:
 
-1. **Truck stuck on the bridge.** Today a callback for a different plate is
-   refused with `409`, the kiosk does not retry, and the truck waits for a timeout
-   and an operator. This is a daily operations cost. It is stage 0's first target.
-2. **Wrong ticket or fraud.** A driver scans another truck's pass, or one pass is
-   reused. Money is billed to the wrong vehicle. This is what the reconciliation
-   detects, after the fact.
-3. **Camera misreads.** A nuisance, not a money risk.
+1. **Wrong ticket or fraud.** A driver scans another vehicle's code. The kiosk
+   weighs that vehicle without any error and tells us it weighed the plate **we**
+   sent. Today nothing in the controller can notice. The money lands on the wrong
+   vehicle. This is what the scan check detects.
+2. **Trucks stuck on the bridge.** Not caused by a different plate any more: because
+   the kiosk echoes our plate, the controller never refuses a callback for that
+   reason. The 12 `409`s on wb1 (72 h) are therefore something else (probably
+   duplicate sends). Stage 0's reason codes will say what.
+3. **Camera misreads.** ANPR then picks a wrong or no backend record. It shows up as
+   `DIFFERENT` or `NO_EXPECTED_ID`. The plate cross-check (§9) helps tell a misread
+   from a wrong scan.
 
 ## 2. Words used here
 
-| Term       | Meaning                                                                                                                      |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Soft pass  | The kiosk weighs the vehicle whose code the driver scans, and ignores the plate the controller pushed (Q29 to confirm).      |
-| Cycle      | One run of the controller for one truck: admit, position, push to kiosk, weigh, release. See [03](03-cycle-flow.md).         |
-| Visit      | The record of one truck's cycle plus everything that happened to it later (callback, backend answer, verdict).               |
-| Late pass  | A callback that arrives after the cycle aborted, accepted for an exit-only cycle. See [03 §7](03-cycle-flow.md).             |
-| Event file | An append-only file of JSON lines the controller writes (formerly "ledger" in drafts). One line per event.                   |
-| Checker    | The optional second service in the same image that reads the event file, asks the backend, and builds verdicts and the page. |
-| Verdict    | The result for a visit: match, mismatch, and so on (§9). Computed from facts, never typed in.                                |
-| Admitted   | The controller accepted the truck and started a cycle (`kind: full`). Exit-only cycles are **not** admitted visits.          |
-| Weighed    | A `pass` callback was accepted or recorded for the visit.                                                                    |
+| Term       | Meaning                                                                                                                                                                                                  |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Soft pass  | The kiosk saves the plate we push. If the driver scans a code for another vehicle, it weighs **that** vehicle, raises no error, and calls back with **our** plate and the scanned vehicle's `backendId`. |
+| Backend id | The id of the backend record (a UUID, `data.id` in §10). ANPR knows it for the camera's plate; the kiosk reports it for what was scanned.                                                                |
+| Scan check | The in-controller comparison of the two backend ids. Pure, in memory, instant. Result `SAME`, `DIFFERENT`, `NO_EXPECTED_ID` or `NO_SCANNED_ID`.                                                          |
+| Cycle      | One run of the controller for one truck: admit, position, push to kiosk, weigh, release. See [03](03-cycle-flow.md).                                                                                     |
+| Visit      | The record of one truck's cycle plus everything that happened to it later (callback, scan check, backend answer).                                                                                        |
+| Late pass  | A callback that arrives after the cycle aborted, accepted for an exit-only cycle. See [03 §7](03-cycle-flow.md).                                                                                         |
+| Event file | An append-only file of JSON lines the controller writes. One line per event.                                                                                                                             |
+| Checker    | The optional second service in the same image that reads the event file, asks the backend, and builds the plate cross-check, the digest and the page.                                                    |
+| Admitted   | The controller accepted the truck and started a cycle (`kind: full`). Exit-only cycles are **not** admitted visits.                                                                                      |
+| Weighed    | A `pass` callback was accepted or recorded for the visit.                                                                                                                                                |
 
 ## 3. What is known, and from where
 
-| #   | Fact                                                                                                                                                                                                                                                                                                   | Source                                                                                                                                                            |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | The controller pushes `{vehicleNo, cycleId}` to the kiosk after the truck is positioned.                                                                                                                                                                                                               | `cycle-workflow.ts`, `http-kiosk-client.ts`                                                                                                                       |
-| F2  | The kiosk weighs whichever code the driver scans and ignores our plate.                                                                                                                                                                                                                                | Product owner, 2026-12-16. **Conflicts with [05](05-api-contracts.md) and [11](11-open-questions.md) Q2** ("kiosk always accepts our number"). Unproven. See Q29. |
-| F3  | After weighing the kiosk posts `vehicleNo`, `weight`, `backendId` to `/vehicle-pass`.                                                                                                                                                                                                                  | [05 §3](05-api-contracts.md), `schemas.ts`                                                                                                                        |
-| F4  | A backend call returns the scanned vehicle for a `backendId`. Not yet supplied.                                                                                                                                                                                                                        | Product owner (Q28)                                                                                                                                               |
-| F5  | Weight and `backendId` are logged only on `weighment_reported` and `late_pass_accepted`. Nothing is stored; `Metrics` keeps 200 records in memory and resets on restart.                                                                                                                               | `cycle-coordinator.ts`, `metrics.ts`                                                                                                                              |
-| F6  | A callback is accepted only if: the cycle is `full` and the push has started, the slot is not already resolved, and **either** `cycleId` matches (then `vehicleNo` is ignored) **or** the plate keys match (a number-less `failed` matches any active cycle). Otherwise a late-pass check, else `409`. | `cycle-coordinator.ts` 552 to 602                                                                                                                                 |
-| F7  | A `400` (bad body, including `weight: null`, `backendId: null`, or a pass with no `vehicleNo`) and a `403` never reach the coordinator. A `409` carries no reason and no body in the log.                                                                                                              | `public-server.ts`                                                                                                                                                |
-| F8  | `weight` and `backendId` may be string, number or boolean. Zod drops unknown keys inside `data`; large numbers lose digits after `JSON.parse`.                                                                                                                                                         | `schemas.ts`, `json-app.ts`                                                                                                                                       |
-| F9  | A plate that normalises to empty is refused `400` at admission, so no cycle exists for it.                                                                                                                                                                                                             | `public-server.ts`, `vehicle-number.ts`                                                                                                                           |
-| F10 | `isPlaceholder` is not stored; it is `placeholderKeys.includes(key)` and the config value is not normalised (a `"0000"` entry never matches key `"0"`).                                                                                                                                                | `cycle-coordinator.ts`, `service.ts`                                                                                                                              |
+| #   | Fact                                                                                                                                                                                                                                                                                                               | Source                                                  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| F1  | The controller pushes `{vehicleNo, cycleId}` to the kiosk after the truck is positioned.                                                                                                                                                                                                                           | `cycle-workflow.ts`, `http-kiosk-client.ts`             |
+| F2  | The kiosk accepts and saves the plate we push. If the driver scans a code for another vehicle it continues with **that** vehicle, with no error, and its callback reports the plate **we sent** (an echo) with the scanned vehicle's `backendId`. So the callback's `vehicleNo` is never evidence; `backendId` is. | Product owner, 2026-12-16. Not yet tested on wb2 (Q29). |
+| F3  | After weighing the kiosk posts `vehicleNo`, `weight`, `backendId` to `/vehicle-pass`.                                                                                                                                                                                                                              | [05 §3](05-api-contracts.md), `schemas.ts`              |
+| F4  | A backend call by id returns the vehicle record. The sample body is in §10. The URL and credential are not yet supplied.                                                                                                                                                                                           | Product owner, 2026-12-16 (Q28)                         |
+| F5  | Weight and `backendId` are logged only on `weighment_reported` and `late_pass_accepted`. Nothing is stored; `Metrics` keeps 200 records in memory and resets on restart.                                                                                                                                           | `cycle-coordinator.ts`, `metrics.ts`                    |
+| F6  | A callback is accepted only if: the cycle is `full` and the push has started, the slot is not already resolved, and **either** `cycleId` matches (then `vehicleNo` is ignored) **or** the plate keys match (a number-less `failed` matches any active cycle). Otherwise a late-pass check, else `409`.             | `cycle-coordinator.ts` 552 to 602                       |
+| F7  | A `400` (bad body, including `weight: null`, `backendId: null`, or a pass with no `vehicleNo`) and a `403` never reach the coordinator. A `409` carries no reason and no body in the log.                                                                                                                          | `public-server.ts`                                      |
+| F8  | `weight` and `backendId` may be string, number or boolean. Zod drops unknown keys inside `data`; large numbers lose digits after `JSON.parse`.                                                                                                                                                                     | `schemas.ts`, `json-app.ts`                             |
+| F9  | A plate that normalises to empty is refused `400` at admission, so no cycle exists for it.                                                                                                                                                                                                                         | `public-server.ts`, `vehicle-number.ts`                 |
+| F10 | `isPlaceholder` is not stored; it is `placeholderKeys.includes(key)` and the config value is not normalised (a `"0000"` entry never matches key `"0"`).                                                                                                                                                            | `cycle-coordinator.ts`, `service.ts`                    |
+| F11 | ANPR **can** send the backend id of the record it matched in `POST /vehicles`. The route's `vehicleRequestSchema` is a plain `z.object`, so today the field would be silently dropped. Adding it as optional is backward compatible both ways.                                                                     | Product owner, 2026-12-16; `schemas.ts`                 |
+| F12 | The backend, the kiosk and ANPR **cannot** compare the two for us. The controller must.                                                                                                                                                                                                                            | Product owner, 2026-12-16                               |
+| F13 | One pass is one vehicle. A trailer or replacement truck should **not** differ from the plate.                                                                                                                                                                                                                      | Product owner, 2026-12-16                               |
+| F14 | A backend record has stages (`process: RT_GROSS`, `linqhaul_status: TARE_WEIGHT_COMPLETED`, `tare_weight`, `gross_weight`, `nextAction`). The **same** record can therefore be weighed more than once, tare then gross, in different visits. A repeated `backendId` across visits is normal (Q40).                 | Sample body, §10                                        |
+| F15 | The sample's `vehicle_no` is `3422YB`, while the lookup matched on `3422` (`matchType: ALL_DIGITS`) and the plates in wb1's logs are 4-digit numbers (`9101`, `5058`). ANPR's plate may be only the digits of the registration, so a plate comparison needs a rule for that (§9, Q39). The id comparison does not. | Sample body; wb1 logs                                   |
 
 **Numbers from wb1, 72 h to 2026-12-16 (counted from `docker logs`).** 41
 `/vehicle-pass` answered `200`, 12 answered `409`; 33 `weighment_reported`. Of the
 12 refusals, 8 came right after a completed cycle and 4 are unexplained.
 
 **Assumed, not proven:** the 8 are duplicate sends. Why would the kiosk send twice
-after a `200`? Unknown.
+after a `200`? Unknown. Also assumed: the callback's `backendId` equals the backend
+record's `data.id` (the UUIDs in wb1's `weighment_reported` lines look like it).
 
-**What the 33 do not prove.** In all 33 the kiosk's `vehicleNo` equalled our plate.
-That is true **by construction**: F6 only accepts a callback whose plate equals
-ours (or whose `cycleId` matches). So it says nothing about what the kiosk really
-reports. The 12 refusals are where any different plate would be, and their bodies
-were never logged. **We have measured nothing yet.** That is why stage 0 exists.
+**What the 33 show.** In all 33 the callback's `vehicleNo` equalled our plate. That
+is now explained twice over: the kiosk echoes our plate (F2), and F6 only accepts a
+callback whose plate equals ours. It says nothing about whether the right vehicle
+was scanned. **We have not measured the wrong-scan rate yet.** That is what stage 0
+measures, using the ids.
 
 ## 4. Decisions
 
 Status: **Proposed** until the owner approves. Numbering continues from
 [01 §5](01-overview-and-scope.md) and [14 §8](14-real-world-scenarios.md).
 
-| #   | Decision                                                                                                                                | Changes                                                       | Status   |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
-| D10 | A durable record of visits: an event file written by the controller, plus an optional checker database. Cycle state stays in memory.    | Reverses D4 and 01 non-goal "persistence, history, dashboard" | Proposed |
-| D11 | Reconciliation lives **outside** the hardware path. The controller only appends events.                                                 | Reverses D7 (hardware only), in part                          | Proposed |
-| D12 | A small page, read only and on `127.0.0.1` by default. Notes need a PIN and are off by default. The owner gets a daily WhatsApp digest. | Partly reverses D8 and 01 non-goal "network UI"               | Proposed |
-| D13 | One `config.json`. A new optional `ledger` block. Same strict schema, same image-first order as [06](06-configuration.md).              | Replaces the draft's second config file                       | Proposed |
-| D14 | One image, a second entry point (`node dist/checker.js`), behind a compose **profile**, off by default.                                 | New, see §8                                                   | Proposed |
-| D15 | Stage 0 changes **no** answer and **no** barrier timing.                                                                                | New                                                           | Proposed |
+| #   | Decision                                                                                                                                                                               | Changes                                                       | Status   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
+| D10 | A durable record of visits: an event file written by the controller, plus an optional checker database. Cycle state stays in memory.                                                   | Reverses D4 and 01 non-goal "persistence, history, dashboard" | Proposed |
+| D11 | Backend lookups and reporting live **outside** the hardware path. The scan check itself is an in-memory compare in the controller (D16).                                               | Reverses D7 (hardware only), in part                          | Proposed |
+| D12 | A small page, read only and on `127.0.0.1` by default. Notes need a PIN and are off by default. The owner gets a daily WhatsApp digest.                                                | Partly reverses D8 and 01 non-goal "network UI"               | Proposed |
+| D13 | One `config.json`. A new optional `ledger` block. Same strict schema, same image-first order as [06](06-configuration.md).                                                             | Replaces the draft's second config file                       | Proposed |
+| D14 | One image, a second entry point (`node dist/checker.js`), behind a compose **profile**, off by default.                                                                                | New, see §8                                                   | Proposed |
+| D15 | Stage 0 changes **no** answer and **no** barrier timing.                                                                                                                               | New                                                           | Proposed |
+| D16 | ANPR sends the expected `backendId` (optional field) in `POST /vehicles`. The controller keeps it on the cycle and compares it with the kiosk's `backendId` when the callback arrives. | Extends [05 §2](05-api-contracts.md)                          | Proposed |
 
 Kept: D5 (the kiosk does not change). Doc updates on approval: 01 §4 and §5, 04 §2
-and §8 ("no database"), 05 (§5 note and the stale `vehicle_pass_unmatched`
-references in 03), 06, 08 (heading "one image, one container"), 11, README.
+and §8 ("no database"), 05 (§2 new optional field, §5 note, and the stale
+`vehicle_pass_unmatched` references in 03), 06, 08 (heading "one image, one
+container"), 11, README.
 
 ## 5. Stages, with a go or stop gate between each
 
-| Stage | Release (proposed) | Deliverable                                                                                                                                                                                         | Gate to continue                                                                                                                |
-| ----- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | 0.8.0              | **Record every callback** (log only): raw body, HTTP status, the **reason** for a refusal, active cycle id and state. Plus one deliberate wrong-scan test on wb2 and a photo of the printed ticket. | Run 7 days. Classify every `409`: duplicate, different plate, no cycle, late. If different plates are near zero, **stop here**. |
-| 1     | 0.8.1              | Event file writer (§7), off by default. A `boot` event, every cycle event, every callback.                                                                                                          | wb2, one day: lines match the log; cycle phase p50 and p95 within ±10% of the last 200 cycles; failing-disk tests pass.         |
-| 2     | 0.9.0              | Checker: ingest, backend client behind a **fake**, verdicts, a daily WhatsApp digest and CSV. No page.                                                                                              | All reconcile, ingest and client rows of §12 pass in CI. Needs only the port, not the real API.                                 |
-| 3     | 0.9.1              | Real backend client, shadow mode on wb2.                                                                                                                                                            | At least 50 weighed visits or the whole week; every mismatch explained; backend success 95% or more; coverage 90% or more.      |
-| 4     | 0.10.0             | The page (§11).                                                                                                                                                                                     | Owner hand-counts ten visits (random, at least one of each verdict) and agrees on match, coverage and not-weighed.              |
-| 5     | later              | wb1 rollout, then decision B with the numbers.                                                                                                                                                      | Owner decision recorded in [11](11-open-questions.md).                                                                          |
+| Stage | Release (proposed) | Deliverable                                                                                                                                                                                                                                                                                                                                                                                                                  | Gate to continue                                                                                                                                                                                                                                                                             |
+| ----- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0     | 0.8.0              | (1) **Record every callback**: raw body, HTTP status, a reason for each refusal (§7.4), the active cycle id and state. (2) **Accept the optional `backendId` from ANPR and run the scan check** on each accepted callback; log `scan_check` and count `SAME`, `DIFFERENT`, `NO_EXPECTED_ID`, `NO_SCANNED_ID` in `/status`. No alert, no hold. Needs ANPR to start sending the id; until then the result is `NO_EXPECTED_ID`. | ANPR sends the id on wb2. Run 7 days. Classify every `409`. Read the `DIFFERENT` count with the operator. If it is near zero, **stop here**. A deliberate wrong scan on wb2 with a **real second pass agreed with the owner** (never a fake plate into live systems) proves the check fires. |
+| 1     | 0.8.1              | The event file (§7), off by default. If decision B says alert: a watchman message on `DIFFERENT` (wording added to [16 §5](16-watchman.md)).                                                                                                                                                                                                                                                                                 | wb2, one day: lines match the log; cycle phase p50 and p95 within ±10% of the last 200 cycles; failing-disk tests pass.                                                                                                                                                                      |
+| 2     | 0.9.0              | Checker: ingest, backend client (against a **fake** until Q28), plate cross-check, a daily WhatsApp digest and CSV. No page.                                                                                                                                                                                                                                                                                                 | All reconcile, ingest and client rows of §12 pass in CI.                                                                                                                                                                                                                                     |
+| 3     | 0.9.1              | Real backend client, shadow mode on wb2.                                                                                                                                                                                                                                                                                                                                                                                     | At least 50 weighed visits or the whole week; every `DIFFERENT` explained; backend success 95% or more; coverage 90% or more.                                                                                                                                                                |
+| 4     | 0.10.0             | The page (§11).                                                                                                                                                                                                                                                                                                                                                                                                              | Owner hand-counts ten visits (random, at least one of each result) and agrees on agreement, coverage and not-weighed.                                                                                                                                                                        |
+| 5     | later              | wb1 rollout, then decision B with the numbers.                                                                                                                                                                                                                                                                                                                                                                               | Owner decision recorded in [11](11-open-questions.md).                                                                                                                                                                                                                                       |
 
 **Why this order.** The zoom-out review's point stands: the controller is the least
-natural place for a billing-integrity report, and the backend or the kiosk may be
-better (Q38). Stage 0 costs a few log lines and tells us whether any of the rest is
-worth building.
+natural place for a billing-integrity report. But the owner confirmed (F12) that no
+one else can compare. With ANPR sending the id, the comparison itself is a few lines
+in the controller and needs no backend call, no database and no second service.
+Stage 0 may be all that is needed. Stages 2 to 4 only add **naming** the scanned
+vehicle, history, a page and a digest.
 
 ## 6. The behaviour question (decision B)
 
-Today (F6): a different plate gets `409`, the kiosk gives up, the truck waits for a
-timeout and an operator.
+Because the kiosk echoes our plate (F2), the controller **accepts** the callback and
+opens the exit as it does today. By then the kiosk and the backend have recorded the
+weighment against the scanned vehicle. Nothing in this plan can undo that.
 
-- **Step A, now:** observe only. No change to when a barrier opens.
-- **Step B, later, with data:** (a) keep refusing; (b) accept a callback for the
-  active cycle even when the plate differs, release the truck, and flag `MISMATCH`.
-  Guard (b) with "`backendId` not seen before". (b) is faster for the driver and moves
-  the check to after the fact. It is a **safety and money** decision for the owner and
-  is not in this plan.
+What the controller can do when the scan check says `DIFFERENT`:
+
+| Option | Action                                                                                            | Cost                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| (a)    | Count it and log it. Nothing else.                                                                | Nobody is told in time.                                                                    |
+| (b)    | (a) plus a WhatsApp alert naming both ids and the plate we sent, so someone can check the ticket. | A message may be wrong if ANPR picked the wrong record. Rate-capped with the other alerts. |
+| (c)    | (b) plus hold the **exit barrier** until an operator releases the truck.                          | A trapped truck, and it does not undo the weighment. Highest risk. Not recommended first.  |
+
+Recommended: (a) for the first week, then (b). (c) only after real numbers. With
+`NO_EXPECTED_ID` or `NO_SCANNED_ID` the controller never holds a truck. This is a
+**safety and money** decision for the owner and is not in this plan.
 
 ## 7. The event file
 
@@ -135,15 +160,15 @@ truncated and `"trunc":true`). Common fields: `v`, `seq` (per file), `boot` (ran
 id per process start), `ts` (ISO 8601 UTC, wall clock), `mono` (monotonic ms), `ev`,
 `wb` (weighbridge id).
 
-| `ev`         | Fields                                                                                                                                                                                                                                                                                   |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `boot`       | `version`. Lets the checker see a restart (a cycle with no end becomes `NOT_WEIGHED (restart)`).                                                                                                                                                                                         |
-| `arrival`    | `cycleId`, `side`, `plate` (display), `key`, `placeholder`, `kind` (`full` or `exit_only`), `lateOf?` (the aborted cycle's id)                                                                                                                                                           |
-| `positioned` | `cycleId`                                                                                                                                                                                                                                                                                |
-| `pushed`     | `cycleId`, `attempt`                                                                                                                                                                                                                                                                     |
-| `cycle_end`  | `cycleId`, `outcome`, `reason`, `forced`, `totalMs`, `phases`                                                                                                                                                                                                                            |
-| `kiosk_cb`   | `cbId` (`boot:seq`), `cycleId` or null, `httpStatus`, `answer` (`matched`, `late_pass`, `unmatched`, `shutting_down`, `invalid`, `forbidden`), `why` (refusal reason, §7.4), `kind` (`pass` or `failed` or null), `body` (the raw text exactly as received, plus the parsed form), `key` |
-| `operator`   | `cycleId`, `action` (`reset`, `force`, `skip`, `call_next`, `hold`)                                                                                                                                                                                                                      |
+| `ev`         | Fields                                                                                                                                                                                                                                                                                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `boot`       | `version`. Lets the checker see a restart (a cycle with no end becomes `NOT_WEIGHED (restart)`).                                                                                                                                                                                                                                                          |
+| `arrival`    | `cycleId`, `side`, `plate` (display), `key`, `placeholder`, `kind` (`full` or `exit_only`), `lateOf?` (the aborted cycle's id), `expectedBackendId` (from ANPR, or null)                                                                                                                                                                                  |
+| `positioned` | `cycleId`                                                                                                                                                                                                                                                                                                                                                 |
+| `pushed`     | `cycleId`, `attempt`                                                                                                                                                                                                                                                                                                                                      |
+| `cycle_end`  | `cycleId`, `outcome`, `reason`, `forced`, `totalMs`, `phases`                                                                                                                                                                                                                                                                                             |
+| `kiosk_cb`   | `cbId` (`boot:seq`), `cycleId` or null, `httpStatus`, `answer` (`matched`, `late_pass`, `unmatched`, `shutting_down`, `invalid`, `forbidden`), `why` (refusal reason, §7.4), `kind` (`pass` or `failed` or null), `body` (the raw text exactly as received, plus the parsed form), `key`, `backendId` (as received), `scan` (the scan check result, §9.1) |
+| `operator`   | `cycleId`, `action` (`reset`, `force`, `skip`, `call_next`, `hold`)                                                                                                                                                                                                                                                                                       |
 
 Reader rules: skip an unknown `v` or `ev` and count it; never crash. A new
 optional field is not a version bump. A rename or removal is `v:2`. `cycleId` may be
@@ -182,8 +207,8 @@ null (an orphan callback has no cycle).
 - **Ingest key** = (file id, `seq`). Replaying a line is `INSERT OR IGNORE`.
 - **Duplicate callback** = the same non-null `backendId` with `kind: pass` again in
   the **same visit**. The same `backendId` in a **different visit within 24 h** is a
-  flag (`backend_id_reuse`), not a duplicate: a pass may legitimately cover two
-  weighments (Q30). A missing `backendId` has no duplicate key.
+  information only (`repeat_in_day`), not a duplicate: one record is weighed twice,
+  tare then gross (F14, Q40). A missing `backendId` has no duplicate key.
 - If a second pass differs in weight after parsing, set `conflicting_duplicate`. The
   first in `seq` order wins the visit.
 
@@ -193,6 +218,21 @@ null (an orphan callback has no cycle).
 `exit_only_cycle`, `late_window_expired`, `late_sensors_refused`, `bad_body`,
 `forbidden_source`, `shutting_down`. This is what turns "12 unexplained 409s" into
 a count per cause.
+
+### 7.5 The stage 0 code change
+
+Small and contained; it touches the safety path, so it has its own tests (RC-S1 to
+RC-S10, RC-K1, RC-K3, RC-K4, RC-K7 to RC-K10).
+
+- `vehicleRequestSchema` gets an optional `backendId` (string or safe integer, at most
+  100 characters). A bad value is treated as absent, never a `400`.
+- The cycle keeps `expectedBackendId`. The first one wins (RC-S6).
+- `reportWeighment` returns a reason for every refusal (§7.4) and the `scan` result.
+  `CallbackResult` grows from four values to a small object; the route and the log
+  line use it.
+- The route logs the raw body of every callback, including `400` and `403`.
+- One `scan_check` log line per callback and `Metrics` counters, shown in `/status`.
+- No new config key, so no image-before-config ordering for this release.
 
 ## 8. Architecture, deploy and rollback
 
@@ -212,8 +252,9 @@ Diagram: no draw.io page yet; add one on approval.
 Why not the other options: **A** (everything in the controller) shares a process with
 the barriers. **C** (controller calls the checker) needs an outbox in the controller
 anyway, which is the event file. **D** (ANPR sends the expected `backendId` and the
-controller compares IDs, with no backend call) is **cheaper if ANPR can do it** and is
-Q37. Ask before building the checker.
+controller compares ids, with no backend call) is **now the first step** (D16, F11,
+F12): it is a pure in-memory compare. The checker only adds the by-id backend call, so
+an alert can name the scanned vehicle, plus history, a digest and a page.
 
 Fit with the repo (structure review):
 
@@ -254,64 +295,128 @@ status` gets a non-gating `ledger` line; `logs ledger` is supported.
    `review.jsonl` (notes) and `backend.jsonl` (every backend answer with its time).
    Wiping the database and replaying them loses nothing.
 
-## 9. Verdicts and KPIs
+## 9. Results and KPIs
 
-Two separate things, because a callback fact is not a visit result.
+Two layers, because a callback fact is not a visit result, and because the id
+comparison needs no backend while the plate cross-check does.
 
 **Callback status** (per callback): accepted, refused (with `why`), duplicate,
 orphan, late pass.
 
-**Plate comparison** (per visit):
+### 9.1 The scan check (controller, instant)
 
-| Verdict        | Meaning                                                                                                                                                                                                                                 | In the ratio? |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `MATCH`        | ANPR key equals the backend vehicle's key                                                                                                                                                                                               | yes           |
-| `MISMATCH`     | Both known and different (wrong pass, swap, trailer, or a misread; see Q30)                                                                                                                                                             | yes           |
-| `NO_PLATE`     | ANPR sent a placeholder. Still shows the backend plate it could have matched                                                                                                                                                            | no            |
-| `UNVERIFIED`   | No `backendId`, empty vehicle number, not found, error or retries used up, with the reason                                                                                                                                              | no            |
-| `PENDING`      | Backend not yet answered                                                                                                                                                                                                                | no            |
-| `WEIGH_FAILED` | Kiosk said `vehicle failed`                                                                                                                                                                                                             | no            |
-| `NOT_WEIGHED`  | Cycle ended with no accepted pass. Reason shown (timeout, left, operator, restart). **A refused callback with a `backendId` is still reconciled** and shown as "refused, but compared", so refused visits are not hidden from the ratio | no            |
+Compare ANPR's `backendId` with the kiosk's. Both go through `String(x).trim()` and
+are lowercased. No plate is involved, so there is no look-alike or digits problem.
 
-**Look-alike is a flag, not a match.** `lookalike` is set when the keys differ but
-are equal after folding `O,Q,D→0`, `I,L→1`, `B→8`, `S→5`, `Z→2` (table in
-`src/domain/lookalike.ts`), applied **after** `normaliseVehicleKey`, over the whole
-string, no stripping. It sends the visit to "needs a look" and is **never counted as
-`MATCH`**. Known limit: it is not position-aware, so it can flag two genuinely
-different plates; the page shows both plates with the differing characters marked.
-Test vectors: `MH12AB1234` vs `MH12A81234` → lookalike; `KA01AB1` vs `KA0IAB1` →
-lookalike; placeholders are handled before folding.
+| Result           | Meaning                                                                                                   | In the ratio? |
+| ---------------- | --------------------------------------------------------------------------------------------------------- | ------------- |
+| `SAME`           | The kiosk weighed the record ANPR expected                                                                | yes           |
+| `DIFFERENT`      | Both ids present and not equal: a wrong code was scanned, or ANPR picked the wrong record                 | yes           |
+| `NO_EXPECTED_ID` | ANPR sent no id (placeholder plate, no backend record, or an old ANPR). Counted so we see ANPR's coverage | no            |
+| `NO_SCANNED_ID`  | The kiosk callback had no `backendId`                                                                     | no            |
+
+Visit outcomes that carry no check: `WEIGH_FAILED` (kiosk said `vehicle failed`) and
+`NOT_WEIGHED` (cycle ended with no accepted pass; the reason is shown: timeout, left,
+operator, restart). **A refused callback that still carries a `backendId` is checked
+too** and shown as "refused, but checked", so refused visits do not leave the ratio.
 
 **Precedence, first hit wins:**
 
 1. callback with no cycle → orphan (a callback row, not a visit)
 2. operator action and no pass → `NOT_WEIGHED` + flag `operator_action`
 3. cycle ended with no accepted pass → `WEIGH_FAILED` or `NOT_WEIGHED`
-4. ANPR placeholder → `NO_PLATE`
-5. no `backendId`, empty vehicle number, or retries used up → `UNVERIFIED`
-6. lookups not final → `PENDING`
-7. equal keys → `MATCH`; else `MISMATCH` (+ `lookalike` flag if folded keys equal)
+4. no scanned id → `NO_SCANNED_ID`
+5. no expected id → `NO_EXPECTED_ID`
+6. equal → `SAME`, else `DIFFERENT`
 
-Flags: `weight_outlier`, `conflicting_duplicate`, `multi_backend_id`,
-`backend_id_reuse`, `operator_action`, `lookalike`, `timing` (callback before
-`positioned`, or under N seconds after it), `plate_changed` (a second plate pushed in
-the same cycle). The verdict is a **pure function** of its inputs; a re-check
-replaces it and keeps the history.
+### 9.2 The plate cross-check (checker, needs the backend)
 
-**Headline.** "Exact match: x of n compared." Always show the raw counts. Below 20
-compared, show "too few visits" and no percentage (at about 11 trucks a day, one
-mismatch moves the ratio by about 9 points). **Coverage** = compared ÷ all weighed
-visits including refused-but-compared ones; a high ratio with low coverage is shown
-as a warning, never as good news. At a denominator of 0, show "n/a".
-The label says "plate agreement, camera vs backend", not "driver compliance".
+Looks up the kiosk's `backendId`, takes `data.vehicle_no` and compares it with the
+plate ANPR sent. It does **not** change the result in 9.1. It adds a reason, and it
+lets an alert say "scanned a pass for **5058YB**, the camera saw **3422**".
 
-KPIs, only those tied to the question: match, mismatch, lookalike count, no-plate,
-unverified (by reason), not-weighed, failed-weigh, duplicate and orphan callbacks,
-`backend_id_reuse`, backend health (success rate, median latency, queue depth),
+Rule (config `compare`, default `digits`):
+
+- Both keys equal → basis `exact`.
+- ANPR's key is all digits and equals the digit run of the backend plate (`3422` vs
+  `3422YB`) → basis `digits`. This is weaker: `3422YB` and `3422AB` both qualify, so
+  the page shows the basis and counts the two separately.
+- Otherwise they disagree.
+
+Flags from the cross-check:
+
+- `backend_plate_disagrees`: ids are `SAME` but the plates disagree. A data-quality
+  problem in ANPR's or the backend's plate.
+- `same_plate_other_record`: ids are `DIFFERENT` but the **plates** agree. The vehicle
+  has two open records (for example tare and gross), so this is probably not a wrong
+  scan. Shown as "needs a look", not as a mismatch.
+- `lookalike`: the plates differ but are equal after folding `O,Q,D→0`, `I,L→1`,
+  `B→8`, `S→5`, `Z→2` (table in `src/domain/lookalike.ts`, applied after
+  `normaliseVehicleKey`, whole string). A flag only, never a match. It is not
+  position-aware, so the page shows both plates with the differing characters marked.
+
+### 9.3 Other flags
+
+`weight_outlier`, `conflicting_duplicate`, `multi_backend_id` (two ids in one cycle),
+`operator_action`, `timing` (callback before `positioned`, or under N seconds after
+it), `plate_changed` (a second plate pushed in the same cycle), `repeat_in_day`.
+
+**A repeated `backendId` across visits is normal** (F14: tare, then gross), so
+`repeat_in_day` is information only and never a problem by itself. It becomes a
+flag worth reading only above the maximum stages for a pass (Q40). Within one visit,
+the same id twice is a **duplicate** (first wins; a different weight sets
+`conflicting_duplicate`).
+
+Later, once there is data, a weight sanity flag from the backend record: a
+gross weight at or below the record's `tare_weight`. Deferred.
+
+The result is a **pure function** of its inputs. A re-check replaces the cross-check
+and keeps the history.
+
+### 9.4 Headline and KPIs
+
+**Headline.** "Scan agreement: x of n checked." Always show the raw counts. Below 20
+checked, show "too few visits" and no percentage (at about 11 trucks a day, one
+different scan moves the ratio by about 9 points). **Coverage** = checked ÷ all
+weighed visits, including refused-but-checked ones; a high ratio with low coverage is
+shown as a warning, never as good news. At a denominator of 0, show "n/a". The label
+says "same record scanned as the camera found", not "driver compliance".
+
+KPIs, only those tied to the question: `SAME` and `DIFFERENT` counts, `NO_EXPECTED_ID`
+rate (this is ANPR's coverage), `NO_SCANNED_ID`, not-weighed, failed-weigh, duplicate
+and orphan callbacks, `same_plate_other_record`, `backend_plate_disagrees`, and, once
+the checker runs, backend health (success rate, median latency, queue depth) and
 unreviewed more than 24 h. Trends, per-hour views, p95 and the weight-outlier limit
 wait until there is data.
 
 ## 10. The backend client
+
+The by-id response (sample from the owner, 2026-12-16; the URL and credential are
+not yet given). Only the fields we use are kept; the rest is ignored:
+
+```json
+{
+  "message": "Success",
+  "matchType": "ALL_DIGITS",
+  "matchedValue": "3422",
+  "data": {
+    "id": "ab24acd3-451b-4916-8e1f-4dd822b18c5b",
+    "vehicle_no": "3422YB",
+    "process": "RT_GROSS",
+    "linqhaul_status": "TARE_WEIGHT_COMPLETED",
+    "tare_weight": "22540.000",
+    "gross_weight": null,
+    "gate_no": "1"
+  }
+}
+```
+
+Mapping: `ok.vehicleNo = data.vehicle_no`. `data.id` must equal the id we asked for,
+otherwise `bad_shape`. `data.vehicle_no` may be empty or null (`ok` with
+`vehicleNo: null`). `matchType` and `matchedValue` look like part of a plate lookup,
+so the client does not rely on them, and Q28 asks whether the by-id call returns
+them. `tare_weight`, `gross_weight`, `process` and `linqhaul_status` are stored in the
+raw subset for the page and for the deferred weight check. Weights are strings.
 
 A port that does not wait for Q28:
 
@@ -379,45 +484,60 @@ row count).
 
 ### Driver
 
-| ID    | Type | Scenario                                          | Expected                                                                               | Layer | Stage |
-| ----- | ---- | ------------------------------------------------- | -------------------------------------------------------------------------------------- | ----- | ----- |
-| RC-D1 | P    | Drives on, scans own pass, weighed                | `MATCH`                                                                                | R     | 2     |
-| RC-D2 | N    | Scans another truck's pass                        | `MISMATCH`, needs a look; callback accepted or refused-but-compared                    | R, H  | 0, 2  |
-| RC-D3 | E    | Double tap, same `backendId` twice in one visit   | one visit, second is a duplicate, first wins                                           | I     | 2     |
-| RC-D4 | E    | Scans, then drives off before the kiosk answers   | abort; a late callback within the window is `late_pass` on the same visit, else orphan | H, I  | 0, 2  |
-| RC-D5 | E    | No pass, kiosk fails                              | `WEIGH_FAILED`                                                                         | R     | 2     |
-| RC-D6 | E    | Pass is for a trailer or a company's other truck  | `MISMATCH`; owner decides; note                                                        | R     | 2     |
-| RC-D7 | E    | Two trucks drive on together                      | two `backendId`s in one cycle set `multi_backend_id`                                   | R     | 2     |
-| RC-D8 | E    | Same pass used again in another visit within 24 h | flag `backend_id_reuse`, not a duplicate                                               | R     | 2     |
+| ID    | Type | Scenario                                                                                                                    | Expected                                                                                                   | Layer | Stage |
+| ----- | ---- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ----- | ----- |
+| RC-D1 | P    | Drives on, scans own pass                                                                                                   | scan check `SAME`                                                                                          | R     | 0     |
+| RC-D2 | N    | Scans another vehicle's code. The kiosk weighs it without error and calls back with **our** plate and the other `backendId` | accepted and answered `200` as today; `scan_check` = `DIFFERENT`; alert or hold only if decision B says so | H, R  | 0     |
+| RC-D3 | E    | Double tap: the same `backendId` twice in one visit                                                                         | one visit, second is a duplicate, first wins                                                               | I     | 2     |
+| RC-D4 | E    | Scans, then drives off before the kiosk answers                                                                             | abort; a late callback within the window is `late_pass` on the same visit, else orphan                     | H, I  | 0, 2  |
+| RC-D5 | E    | No pass, kiosk fails                                                                                                        | `WEIGH_FAILED`                                                                                             | R     | 2     |
+| RC-D6 | E    | Scanned code is a trailer or the company's other truck                                                                      | not legitimate (F13): `DIFFERENT`, handled like RC-D2                                                      | R     | 0     |
+| RC-D7 | E    | Two trucks drive on together                                                                                                | two `backendId`s in one cycle set `multi_backend_id`                                                       | R     | 2     |
+| RC-D8 | E    | The same pass weighed again in another visit (tare, then gross)                                                             | normal; `repeat_in_day` is information only (F14)                                                          | R     | 2     |
 
 ### Vehicle and camera
 
-| ID    | Type | Scenario                            | Expected                                                         | Layer | Stage |
-| ----- | ---- | ----------------------------------- | ---------------------------------------------------------------- | ----- | ----- |
-| RC-V1 | P    | Plate read right                    | `MATCH`                                                          | R     | 2     |
-| RC-V2 | E    | Camera reads `8` for `B`            | `MISMATCH` + `lookalike`, needs a look                           | R     | 2     |
-| RC-V3 | N    | Camera reads a different real plate | `MISMATCH`                                                       | R     | 2     |
-| RC-V4 | E    | Camera sends the placeholder        | `NO_PLATE`, backend plate still shown                            | R     | 2     |
-| RC-V5 | E    | Spaces, dashes, case                | equal after `normaliseVehicleKey`                                | R     | 2     |
-| RC-V6 | E    | Kiosk `vehicleNo` is a JSON number  | parsed as today; one shared function                             | H     | 0     |
-| RC-V7 | E    | Plate normalises to empty           | `400` at admission, no visit (F9). The refused request is logged | H     | 0     |
-| RC-V8 | E    | Second plate pushed in one cycle    | flag `plate_changed`                                             | R     | 2     |
+| ID    | Type | Scenario                                | Expected                                                                                                                | Layer | Stage |
+| ----- | ---- | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ----- | ----- |
+| RC-V1 | P    | Plate read right, ANPR finds the record | ANPR sends its id; `SAME`                                                                                               | R     | 0     |
+| RC-V2 | E    | Camera reads `8` for `B`                | ANPR finds no record or another one: `NO_EXPECTED_ID` or `DIFFERENT`; the cross-check shows `lookalike`                 | R     | 2     |
+| RC-V3 | N    | Camera reads a different real plate     | ANPR sends another record's id: `DIFFERENT` (a misread looks like a wrong scan until the cross-check names both plates) | R     | 0, 2  |
+| RC-V4 | E    | Camera sends the placeholder            | no id: `NO_EXPECTED_ID`                                                                                                 | R     | 0     |
+| RC-V5 | E    | Spaces, dashes, case                    | ids: `String().trim()` lowercased; plates (cross-check): `normaliseVehicleKey`                                          | R     | 0, 2  |
+| RC-V6 | E    | Kiosk `vehicleNo` is a JSON number      | parsed as today; one shared function                                                                                    | H     | 0     |
+| RC-V7 | E    | Plate normalises to empty               | `400` at admission, no visit (F9). The refused request is logged                                                        | H     | 0     |
+| RC-V8 | E    | Second plate pushed in one cycle        | flag `plate_changed`                                                                                                    | R     | 2     |
 
 ### Kiosk
 
-| ID     | Type | Scenario                             | Expected                                                              | Layer | Stage |
-| ------ | ---- | ------------------------------------ | --------------------------------------------------------------------- | ----- | ----- |
-| RC-K1  | P    | Callback with all three fields       | recorded with raw body                                                | L, H  | 0, 1  |
-| RC-K2  | E    | No `backendId`                       | `UNVERIFIED(no_backend_id)`                                           | R     | 2     |
-| RC-K3  | E    | `weight` or `backendId` is `null`    | `400` today (F7); body logged; decision in Q32                        | H     | 0     |
-| RC-K4  | E    | Pass with no `vehicleNo`             | `400` today (F7); body logged. If the soft-pass kiosk sends none, Q32 | H     | 0     |
-| RC-K5  | E    | Weight as text, number or with units | parsed leniently, raw kept                                            | I     | 2     |
-| RC-K6  | E    | Second callback, different weight    | both kept; first wins; `conflicting_duplicate`                        | I     | 2     |
-| RC-K7  | E    | Callback after cycle ended           | `late_pass` if in the window and the reason allows, else orphan       | H     | 0     |
-| RC-K8  | E    | Callback plate differs from ours     | stage 0/1: refused as today, `why: plate_differs`, body kept          | H     | 0     |
-| RC-K9  | E    | Kiosk sends `cycleId` back           | matched by `cycleId` first (as today); `vehicleNo` ignored            | H     | 0     |
-| RC-K10 | E    | Callback arrives before `positioned` | refused `push_not_started`; flag `timing`                             | H, R  | 0, 2  |
-| RC-K11 | N    | Kiosk down or slow                   | existing retries; `NOT_WEIGHED` if no pass                            | R     | 2     |
+| ID     | Type | Scenario                             | Expected                                                                                                               | Layer | Stage |
+| ------ | ---- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ----- | ----- |
+| RC-K1  | P    | Callback with all three fields       | recorded with raw body                                                                                                 | L, H  | 0, 1  |
+| RC-K2  | E    | Pass without `backendId`             | accepted as today; `NO_SCANNED_ID`                                                                                     | R     | 0     |
+| RC-K3  | E    | `weight` or `backendId` is `null`    | `400` today (F7); body logged; decision in Q32                                                                         | H     | 0     |
+| RC-K4  | E    | Pass with no `vehicleNo`             | `400` today (F7); body logged. If the soft-pass kiosk sends none, Q32                                                  | H     | 0     |
+| RC-K5  | E    | Weight as text, number or with units | parsed leniently, raw kept                                                                                             | I     | 2     |
+| RC-K6  | E    | Second callback, different weight    | both kept; first wins; `conflicting_duplicate`                                                                         | I     | 2     |
+| RC-K7  | E    | Callback after cycle ended           | `late_pass` if in the window and the reason allows, else orphan                                                        | H     | 0     |
+| RC-K8  | E    | Callback plate differs from ours     | not expected (the kiosk echoes ours, F2). If it happens: refused `plate_differs`, body kept; it would show F2 is wrong | H     | 0     |
+| RC-K9  | E    | Kiosk sends `cycleId` back           | matched by `cycleId` first (as today); `vehicleNo` ignored                                                             | H     | 0     |
+| RC-K10 | E    | Callback arrives before `positioned` | refused `push_not_started`; flag `timing`                                                                              | H, R  | 0, 2  |
+| RC-K11 | N    | Kiosk down or slow                   | existing retries; `NOT_WEIGHED` if no pass                                                                             | R     | 2     |
+
+### Scan check (stage 0)
+
+| ID     | Type | Scenario                                                           | Expected                                                             | Layer | Stage |
+| ------ | ---- | ------------------------------------------------------------------ | -------------------------------------------------------------------- | ----- | ----- |
+| RC-S1  | P    | ANPR sends an id, the kiosk reports the same one                   | `SAME`, logged and counted                                           | H, R  | 0     |
+| RC-S2  | N    | The ids differ                                                     | `DIFFERENT`; the answer, the barriers and their timing are unchanged | H     | 0     |
+| RC-S3  | E    | ANPR omits the id (old ANPR)                                       | request accepted as today; `NO_EXPECTED_ID`                          | H     | 0     |
+| RC-S4  | E    | The id has other case or spaces                                    | equal after `trim` and lowercase                                     | R     | 0     |
+| RC-S5  | E    | The id is not a string or number, or is over 100 characters        | treated as absent and logged; never a `400`                          | H     | 0     |
+| RC-S6  | E    | ANPR posts the active plate again with a different id              | first id kept, second logged, flag `id_changed`                      | H     | 0     |
+| RC-S7  | E    | Late pass                                                          | kiosk id compared with the original visit's expected id              | H     | 0     |
+| RC-S8  | E    | Ids differ but the plates agree (two open records for one vehicle) | `DIFFERENT` + `same_plate_other_record`, shown as "needs a look"     | R     | 2     |
+| RC-S9  | E    | Checker or backend down                                            | scan check still reported; the cross-check stays pending             | R     | 2     |
+| RC-S10 | E    | The scan check throws                                              | caught and logged; no effect on the answer or any barrier            | L     | 0     |
 
 ### Operator
 
@@ -439,7 +559,7 @@ row count).
 | RC-B3  | N    | Down for hours                                 | queue to cap, drains oldest first, coverage drops visibly                                | B     | 2     |
 | RC-B4  | N    | `404`                                          | 3 tries then `UNVERIFIED(not_found)`                                                     | B     | 2     |
 | RC-B5  | N    | `401` or `403`                                 | stop, "backend credential" on health                                                     | B     | 2     |
-| RC-B6  | E    | Record has no vehicle number                   | `UNVERIFIED(empty)`                                                                      | B, R  | 2     |
+| RC-B6  | E    | Record has no vehicle number                   | cross-check `UNVERIFIED(empty)`; the scan check is unaffected                            | B, R  | 2     |
 | RC-B7  | E    | Response shape changes                         | `bad_shape`, raw kept, health red, no verdict                                            | B     | 2     |
 | RC-B8  | E    | Record edited later                            | re-check adds a row; both shown                                                          | B, R  | 2     |
 | RC-B9  | E    | Rate limit                                     | honour `Retry-After`                                                                     | B     | 2     |
@@ -495,19 +615,22 @@ cross-site view. It does not store images.
 
 ## 16. Open questions
 
-| #   | Question                                                                                                                                                                                       | Current assumption                                                        | What breaks if wrong                                  |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Q28 | The backend call for a `backendId`: URL, auth, a sample response, the field that holds the vehicle number, latency, rate limit, and whether the record exists the moment the kiosk calls back. | Unknown                                                                   | Stages 2 and 3 cannot start                           |
-| Q29 | Does the kiosk really ignore our plate? What does the printed ticket show on a deliberate wrong scan? Is ANPR's plate raw OCR or backend-validated ([01 §4](01-overview-and-scope.md))?        | Kiosk ignores it (owner, today); [05](05-api-contracts.md) says otherwise | A "mismatch" may mean a camera slip, not a wrong pass |
-| Q30 | One pass per vehicle, per trip or per company? Can a trailer or a replacement truck differ legitimately? Is a second weighment on one pass normal (gross and tare)?                            | Unknown                                                                   | Mismatch and duplicate rules misfire                  |
-| Q31 | What should a different plate do: count, warn, or block (decision B)?                                                                                                                          | Count and warn                                                            | Trucks stay stuck, or fraud passes                    |
-| Q32 | What does the soft-pass kiosk send when it has no `vehicleNo`, or a `null` weight? Today both are `400` and the kiosk gives up.                                                                | Always sends all three                                                    | Callbacks are lost                                    |
-| Q33 | Who may see plates and weights, from where? Is "local and read only" acceptable, with the WhatsApp digest for the owner?                                                                       | Local, read only                                                          | Privacy, or an unusable page                          |
-| Q34 | Who looks at "needs a look", and how fast? What counts as "unreviewed too long"?                                                                                                               | Operator, within a day                                                    | The list grows forever                                |
-| Q35 | Does the owner want one view across both weighbridges (a third place to host it)?                                                                                                              | One page per site                                                         | A manual comparison                                   |
-| Q36 | Can ANPR expose the plate image for each visit?                                                                                                                                                | No                                                                        | No quick human check                                  |
-| Q37 | Can ANPR send the expected `backendId` in `POST /vehicles` (unknown fields are ignored today)? That makes option D possible.                                                                   | No                                                                        | We build a checker we may not need                    |
-| Q38 | Could the backend or the kiosk do the comparison instead (the backend already knows the scanned vehicle)?                                                                                      | Controller                                                                | We build in the least natural place                   |
+| #   | Question                                                                                                                                                                                                                        | Current assumption                     | What breaks if wrong                                    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------- |
+| Q28 | The by-id backend call: URL, auth, latency, rate limit, whether the record exists the moment the kiosk calls back, and whether it returns `matchType` and `matchedValue`. **Sample body received.**                             | Unknown                                | Stages 2 and 3 stay on a fake                           |
+| Q29 | ~~Does the kiosk ignore our plate?~~ **Answered 2026-12-16:** it echoes ours and weighs the scanned vehicle (F2). **Still to do:** one deliberate wrong scan on wb2 with a real second pass, and what the printed ticket shows. | As answered                            | The scan check would never fire                         |
+| Q30 | ~~One pass per vehicle, per trip or per company?~~ **Answered:** one vehicle, no trailer or replacement (F13). A second weighment on one record is normal (F14); see Q40.                                                       | As answered                            | `DIFFERENT` would include legitimate cases              |
+| Q31 | What should a `DIFFERENT` scan do: (a) count, (b) alert, (c) hold the exit (decision B, §6)?                                                                                                                                    | (a), then (b)                          | Fraud unnoticed, or a trapped truck                     |
+| Q32 | What does the kiosk send when it has no `backendId`, or a `null` weight? Today both are `400` and the kiosk gives up. (A missing `vehicleNo` should not happen, since it echoes ours.)                                          | Always sends both                      | Callbacks are lost                                      |
+| Q33 | Who may see plates and weights, from where? Is "local and read only" acceptable, with the WhatsApp digest for the owner?                                                                                                        | Local, read only                       | Privacy, or an unusable page                            |
+| Q34 | Who looks at "needs a look", and how fast? What counts as "unreviewed too long"?                                                                                                                                                | Operator, within a day                 | The list grows forever                                  |
+| Q35 | Does the owner want one view across both weighbridges (a third place to host it)?                                                                                                                                               | One page per site                      | A manual comparison                                     |
+| Q36 | Can ANPR expose the plate image for each visit?                                                                                                                                                                                 | No                                     | No quick human check                                    |
+| Q37 | ~~Can ANPR send the expected `backendId`?~~ **Answered: yes** (F11). Details in Q41.                                                                                                                                            | As answered                            | None                                                    |
+| Q38 | ~~Could the backend or the kiosk compare instead?~~ **Answered: no, the controller must** (F12).                                                                                                                                | As answered                            | None                                                    |
+| Q39 | What does ANPR's plate hold: the digits only (as in wb1's logs) or the full registration? Is the backend matched on digits (`matchType: ALL_DIGITS`)?                                                                           | Digits only                            | The plate cross-check rule (§9.2) is wrong              |
+| Q40 | How many weighments can one pass legitimately have (tare, gross, others)? What do `process` and `nextAction` mean? Is the id the same for all of them?                                                                          | Two, same id                           | `repeat_in_day` flags normal trips                      |
+| Q41 | The exact field name and type of the id in `POST /vehicles`, and what ANPR sends when it has none (omits it, null, or empty).                                                                                                   | `backendId`, string, omitted when none | `NO_EXPECTED_ID` everywhere, or a `400` from the schema |
 
 ## 17. Review log
 
@@ -522,3 +645,12 @@ measurable exit check for every stage; the F8 survivorship caveat; wrong claims 
 first draft corrected (V-8, the `normaliseVehicleKey` name, the placeholder).
 Doc drift found for later: 03 names a `vehicle_pass_unmatched` event that does not
 exist, and says the `vehicle_pass` line carries weight and `backendId` (it does not).
+
+**v2 (2026-12-16), after the owner's answers.** The kiosk echoes our plate, so the
+callback plate is never evidence and the plate-differs refusal, the old "stuck
+truck" risk and the old decision B (accept a different plate) fall away. The check
+moves to the backend id, and with ANPR sending the id (F11) it becomes an in-memory
+compare in the controller (D16, stage 0). The backend lookup becomes an optional
+naming step. Look-alike matching leaves the headline. A repeated id across visits is
+treated as normal (F14). The id comparison no longer depends on the plate format;
+the plate cross-check has its own `digits` rule (F15, Q39).
