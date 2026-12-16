@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { digestLine, dayReport, localDay, visitsCsv } from '../../src/checker/report.js';
+import {
+  digestLine,
+  dayReport,
+  emailMessage,
+  localDay,
+  visitsCsv,
+} from '../../src/checker/report.js';
 import type { Orphan, Visit, Verdict } from '../../src/checker/visits.js';
 
 const TZ = 'Asia/Muscat';
@@ -63,7 +69,7 @@ describe('the digest', () => {
     expect(digestLine(report([]))).toBe('WB02 2026-12-16: no trucks weighed.');
   });
 
-  it('is one line with the counts and names each scan that does not match', () => {
+  it('is one line: how many differ out of all weighed, with the percentage', () => {
     const line = digestLine(
       report(
         [
@@ -82,7 +88,7 @@ describe('the digest', () => {
     );
     expect(line).not.toContain('\n');
     expect(line).toContain(
-      'WB02 2026-12-16: 3 trucks weighed, 2 checked: 1 same, 1 does not match.',
+      'WB02 2026-12-16: 3 trucks weighed. Different: 1 of 3 (33.3%). Same: 1.',
     );
     expect(line).toContain('1 had no expected code.');
     expect(line).toContain('1 not weighed.');
@@ -90,21 +96,62 @@ describe('the digest', () => {
     expect(line).toContain('5840 at 10:30 weighed code 91cf0000, expected ab24acd3.');
   });
 
-  it('gives a percentage only from 20 checked', () => {
-    const few = digestLine(report(Array.from({ length: 19 }, () => visit({ verdict: 'SAME' }))));
-    const many = digestLine(
-      report([
-        ...Array.from({ length: 19 }, () => visit({ verdict: 'SAME' })),
-        visit({ verdict: 'DIFFERENT' }),
-      ]),
-    );
-    expect(few).not.toContain('%');
-    expect(many).toContain('95% same');
+  it('shows the percentage even for one truck, and 0% when none differ', () => {
+    expect(digestLine(report([visit({ verdict: 'SAME' })]))).toContain('Different: 0 of 1 (0.0%).');
   });
 
   it('uses no word that accuses', () => {
     const line = digestLine(report([visit({ verdict: 'DIFFERENT' })]));
     expect(line).not.toMatch(/fraud|cheat|steal|theft|suspic/i);
+  });
+});
+
+describe('the email', () => {
+  const day = () =>
+    report(
+      [
+        visit({ verdict: 'SAME' }),
+        visit({ verdict: 'SAME' }),
+        visit({ verdict: 'SAME' }),
+        visit({
+          verdict: 'DIFFERENT',
+          plate: '5840',
+          scannedBackendId: '91cf0000-1111',
+          expectedBackendId: 'ab24acd3-451b',
+        }),
+        visit({ verdict: 'NO_EXPECTED_ID' }),
+        visit({ verdict: 'NO_SCANNED_ID' }),
+        visit({ verdict: 'NOT_WEIGHED', why: 'left' }),
+      ],
+      [orphan()],
+    );
+
+  it('puts the difference count and percentage in the subject', () => {
+    expect(emailMessage(day(), 'x').subject).toBe(
+      'WB02 2026-12-16: 1 of 6 weighed trucks differ (16.7%)',
+    );
+    expect(emailMessage(report([]), 'x').subject).toBe('WB02 2026-12-16: no trucks weighed');
+  });
+
+  it('lists the totals one per line, then each scan that differs', () => {
+    const { text } = emailMessage(day(), 'x');
+    expect(text.split('\n')).toEqual(
+      expect.arrayContaining([
+        'Trucks weighed: 6',
+        'Different scan: 1 of 6 (16.7%)',
+        'Same scan: 3 of 6 (50.0%)',
+        'Could not check: 2 (no expected code 1, no scanned code 1)',
+        'Not weighed: 1',
+        'Weighings not matched to a truck: 1',
+        '- 5840 at 10:30 weighed code 91cf0000, expected ab24acd3',
+      ]),
+    );
+  });
+
+  it('attaches the CSV under a name with the weighbridge and the day', () => {
+    expect(emailMessage(day(), 'a,b\n1,2')).toMatchObject({
+      attachment: { name: 'WB02-2026-12-16.csv', content: 'a,b\n1,2' },
+    });
   });
 });
 

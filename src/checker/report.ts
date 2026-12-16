@@ -15,8 +15,6 @@ export interface DayReport {
   readonly visits: readonly Visit[];
 }
 
-/** Below this many checked visits one odd scan moves a percentage too far to be worth showing. */
-const MIN_FOR_PERCENT = 20;
 const WEIGHED: readonly Verdict[] = ['SAME', 'DIFFERENT', 'NO_EXPECTED_ID', 'NO_SCANNED_ID'];
 
 const part = (iso: string, timeZone: string, type: string, options: Intl.DateTimeFormatOptions) =>
@@ -62,33 +60,80 @@ export function dayReport(input: {
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 const shortCode = (code: string | null): string => (code === null ? 'none' : code.slice(0, 8));
+const percent = (part: number, whole: number): string => `${((part / whole) * 100).toFixed(1)}%`;
+const count = (r: DayReport, verdict: Verdict): number => r.counts[verdict] ?? 0;
+
+const differentLine = (v: Visit, timeZone: string): string =>
+  `${v.plate} at ${localTime(v.startedAt, timeZone)} weighed code ${shortCode(v.scannedBackendId)}, expected ${shortCode(v.expectedBackendId)}`;
+
+const isEmpty = (r: DayReport): boolean => r.visits.length === 0 && r.refused === 0;
 
 /** One line, plain words: a WhatsApp template variable cannot hold more. */
 export function digestLine(r: DayReport): string {
   const head = `${r.weighbridgeId} ${r.day}:`;
-  if (r.weighed === 0 && r.refused === 0 && r.visits.length === 0)
-    return `${head} no trucks weighed.`;
-  const c = r.counts;
-  const same = c.SAME ?? 0;
-  const different = c.DIFFERENT ?? 0;
-  const parts = [
-    `${head} ${plural(r.weighed, 'truck', 'trucks')} weighed, ${String(r.checked)} checked: ${String(same)} same, ${String(different)} does not match${
-      r.checked >= MIN_FOR_PERCENT ? ` (${String(Math.round((same / r.checked) * 100))}% same)` : ''
-    }.`,
-  ];
-  if ((c.NO_EXPECTED_ID ?? 0) > 0) parts.push(`${String(c.NO_EXPECTED_ID)} had no expected code.`);
-  if ((c.NO_SCANNED_ID ?? 0) > 0) parts.push(`${String(c.NO_SCANNED_ID)} had no scanned code.`);
-  if ((c.WEIGH_FAILED ?? 0) > 0) parts.push(`${String(c.WEIGH_FAILED)} failed to weigh.`);
-  if ((c.NOT_WEIGHED ?? 0) > 0) parts.push(`${String(c.NOT_WEIGHED)} not weighed.`);
+  if (isEmpty(r)) return `${head} no trucks weighed.`;
+  const parts = [`${head} ${plural(r.weighed, 'truck', 'trucks')} weighed.`];
+  if (r.weighed > 0) {
+    parts.push(
+      `Different: ${String(count(r, 'DIFFERENT'))} of ${String(r.weighed)} (${percent(count(r, 'DIFFERENT'), r.weighed)}).`,
+      `Same: ${String(count(r, 'SAME'))}.`,
+    );
+  }
+  if (count(r, 'NO_EXPECTED_ID') > 0)
+    parts.push(`${String(count(r, 'NO_EXPECTED_ID'))} had no expected code.`);
+  if (count(r, 'NO_SCANNED_ID') > 0)
+    parts.push(`${String(count(r, 'NO_SCANNED_ID'))} had no scanned code.`);
+  if (count(r, 'WEIGH_FAILED') > 0)
+    parts.push(`${String(count(r, 'WEIGH_FAILED'))} failed to weigh.`);
+  if (count(r, 'NOT_WEIGHED') > 0) parts.push(`${String(count(r, 'NOT_WEIGHED'))} not weighed.`);
   if (r.refused > 0) {
     parts.push(`${plural(r.refused, 'weighing was', 'weighings were')} not matched to a truck.`);
   }
-  for (const v of r.different) {
-    parts.push(
-      `${v.plate} at ${localTime(v.startedAt, r.timeZone)} weighed code ${shortCode(v.scannedBackendId)}, expected ${shortCode(v.expectedBackendId)}.`,
+  for (const v of r.different) parts.push(`${differentLine(v, r.timeZone)}.`);
+  return parts.join(' ');
+}
+
+export interface Mail {
+  readonly subject: string;
+  readonly text: string;
+  readonly attachment: { readonly name: string; readonly content: string };
+}
+
+/** The day as an email: the totals one per line, then each scan that differs, and the CSV. */
+export function emailMessage(r: DayReport, csv: string): Mail {
+  const attachment = { name: `${r.weighbridgeId}-${r.day}.csv`, content: csv };
+  const head = `${r.weighbridgeId} ${r.day}`;
+  if (isEmpty(r))
+    return { subject: `${head}: no trucks weighed`, text: 'No trucks weighed.', attachment };
+
+  const different = count(r, 'DIFFERENT');
+  const lines = [head, '', `Trucks weighed: ${String(r.weighed)}`];
+  let subject = `${head}: ${plural(r.weighed, 'truck', 'trucks')} weighed`;
+  if (r.weighed > 0) {
+    subject = `${head}: ${String(different)} of ${String(r.weighed)} weighed trucks differ (${percent(different, r.weighed)})`;
+    const same = count(r, 'SAME');
+    lines.push(
+      `Different scan: ${String(different)} of ${String(r.weighed)} (${percent(different, r.weighed)})`,
+      `Same scan: ${String(same)} of ${String(r.weighed)} (${percent(same, r.weighed)})`,
     );
   }
-  return parts.join(' ');
+  const noExpected = count(r, 'NO_EXPECTED_ID');
+  const noScanned = count(r, 'NO_SCANNED_ID');
+  if (noExpected + noScanned > 0) {
+    lines.push(
+      `Could not check: ${String(noExpected + noScanned)} (no expected code ${String(noExpected)}, no scanned code ${String(noScanned)})`,
+    );
+  }
+  if (count(r, 'WEIGH_FAILED') > 0)
+    lines.push(`Failed to weigh: ${String(count(r, 'WEIGH_FAILED'))}`);
+  if (count(r, 'NOT_WEIGHED') > 0) lines.push(`Not weighed: ${String(count(r, 'NOT_WEIGHED'))}`);
+  if (r.refused > 0) lines.push(`Weighings not matched to a truck: ${String(r.refused)}`);
+  if (r.different.length > 0) {
+    lines.push('', 'Scans that differ:');
+    for (const v of r.different) lines.push(`- ${differentLine(v, r.timeZone)}`);
+  }
+  lines.push('', 'Every truck of the day is in the attached CSV.');
+  return { subject, text: lines.join('\n'), attachment };
 }
 
 const COLUMNS =

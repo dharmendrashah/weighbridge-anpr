@@ -1,6 +1,6 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). Stages 3 to 5 not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). Stages 3 to 5 not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
 style, plain-reading); their findings are folded in (§17). v2 adds the owner's
 answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
@@ -307,8 +307,7 @@ Much smaller than §8, §9 and §11. Nothing new runs all day.
   midnight. A percentage is shown only from 20 checked visits.
 - **Digest** = one line in plain words through the existing `watchman.whatsapp` gateway
   (counts, then each scan that does not match, with both short codes and the time).
-  `--send` exits `1` if there is no gateway or it refuses. **Nothing schedules it yet.**
-  Run it by hand, or from a cron or systemd timer once the owner agrees the wording.
+  `--send` exits `1` if there is no gateway or it refuses. The email is the scheduled report (§7.8); this one is run by hand.
 - **CSV** columns: `day,time,side,plate,result,why,expected_number,expected_code,
 scanned_code,weight,flags`. A field starting with `=`, `+`, `-` or `@` gets a `'`.
 - **Not built (deferred to stage 3 with the real backend):** the backend by-id client
@@ -316,6 +315,23 @@ scanned_code,weight,flags`. A field starting with `=`, `+`, `-` or `@` gets a `'
   part 2, SQLite, the page, the review notes, retention, the lookalike flag, the
   `repeat_in_day` and weight flags. Dedup by `(boot, seq)` is **not** done, because
   `seq` restarts in each file; each file is read once.
+
+### 7.8 Daily report email (0.11.0)
+
+Owner decision (2026-12-16): email the report every day, and for `DIFFERENT` **only show it**
+(count, percentage of all weighed trucks, and the list). No alert and no hold. So stage 5 is
+reduced to "enable the event file on wb1".
+
+- `wb-controller report --email` sends the chosen day now (a test). The service sends
+  **yesterday** by itself each morning, after `ledger.report.at` (default `07:00`, site time).
+- **Subject:** `WB02 2026-12-16: 1 of 6 weighed trucks differ (16.7%)`. **Body:** trucks weighed,
+  different and same (count, of all weighed, percentage), could not check, failed, not weighed,
+  refused callbacks, and each scan that differs with the short codes. **Attachment:** the day's CSV.
+- The percentage is shown from the first truck. It is of all weighed trucks, not of the checked
+  ones, so a truck with no code on one side counts in the total.
+- It runs inside the service (one minute timer), so it needs no host cron and no sudo. The sent
+  day is in `report-sent` next to the event file. Config and rollback: [06](06-configuration.md).
+- The WhatsApp digest (`--send`) uses the same wording and stays available, unscheduled.
 
 ## 8. Architecture, deploy and rollback
 

@@ -169,6 +169,27 @@ Off unless enabled. Writes selected log events to a JSON-lines file for the chec
 
 `ledger.timeZone` (default `Asia/Muscat`) is the site day for `wb-controller report`.
 
+**`ledger.report`** (off unless set; needs `ledger.enabled: true`) emails the day that just ended, each
+morning, with a CSV of every truck attached. It holds a mail account, so it lives only in
+`config.json`, never in git. An old image rejects the unknown key, so deploy the image first, then add it.
+
+```json
+"ledger": {
+  "enabled": true,
+  "report": {
+    "at": "07:00",
+    "to": ["someone@example.com"],
+    "from": "sender@example.com",
+    "smtp": { "host": "smtp.example.com", "port": 465, "secure": true, "user": "sender@example.com", "password": "app-password" }
+  }
+}
+```
+
+`at` is on the `ledger.timeZone` clock (default `07:00`). `smtp.timeoutMs` defaults to `20000`.
+The day sent is written to `report-sent` in the ledger folder only once the mail is accepted, so a
+restart does not repeat it and a missed morning is made up when the service is next up. A failed
+send is tried again every 10 minutes and logs `report_email_failed`.
+
 ### Cycle timings
 
 Timer start and end points are defined in [03 §3](03-cycle-flow.md).

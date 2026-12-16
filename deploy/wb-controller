@@ -20,7 +20,7 @@ usage: wb-controller <command>
   watchman               what is wrong right now, in plain words (exit 0 none, 1 problems, 2 no answer)
   logs [docker-logs-args]   e.g. logs -f
   ledger [lines]         the last lines of the event file (when ledger.enabled is true), default 20
-  report [--day today|yesterday|YYYY-MM-DD] [--csv] [--send]
+  report [--day today|yesterday|YYYY-MM-DD] [--csv] [--send] [--email]
                          the day's weighings and scan checks from the event file; --send posts it to WhatsApp
   saved-logs             logs of earlier versions, kept across updates (one .log.gz per container)
   tui [--readonly] [--operator <name>]

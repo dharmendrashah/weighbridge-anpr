@@ -192,6 +192,26 @@ describe('the whole service over real sockets', () => {
     expect(status.ledger).toMatchObject({ ok: true, dropped: 0 });
   });
 
+  it('with the daily email set the service starts, serves, and stops cleanly', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledger-')), 'ledger');
+    site = await startSite({
+      ledger: {
+        enabled: true,
+        path: dir,
+        report: {
+          at: '07:00',
+          to: ['boss@example.test'],
+          from: 'tms@example.test',
+          smtp: { host: '127.0.0.1', port: 1, secure: true, user: 'u', password: 'secret-pw' },
+        },
+      },
+    });
+    const status = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
+    expect(status.ledger).toMatchObject({ ok: true });
+    expect(site.logs.join('\n')).toContain('"event":"boot"');
+    expect(site.logs.join('\n')).not.toContain('secret-pw');
+  });
+
   it('401 without the token, 409 while a cycle is active, same vehicle retry is idempotent', async () => {
     site = await startSite();
     expect((await postVehicle('A1', 'LEFT', 'wrong')).status).toBe(401);

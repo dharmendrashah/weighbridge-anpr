@@ -151,6 +151,23 @@ const ledgerSchema = z.strictObject({
     .string()
     .refine(isTimeZone, 'not a time zone name such as Asia/Muscat')
     .default('Asia/Muscat'),
+  /** Off unless set. Each morning, after `at`, the day that just ended is emailed with a CSV. */
+  report: z
+    .strictObject({
+      at: clockTime.default('07:00'),
+      to: z.array(z.email()).min(1),
+      from: z.email(),
+      smtp: z.strictObject({
+        host: z.string().min(1),
+        port: z.number().int().min(1).max(65_535),
+        secure: z.boolean(),
+        user: z.string().min(1),
+        password: z.string().min(1),
+        timeoutMs: posInt.default(20_000),
+      }),
+    })
+    .nullable()
+    .default(null),
 });
 
 export const configSchema = z
@@ -216,6 +233,9 @@ export const configSchema = z
       for (const side of ['left', 'right'] as const) {
         if (c.led[side] === undefined) issue(['led', side], 'required when led.enabled is true');
       }
+    }
+    if (c.ledger.report !== null && !c.ledger.enabled) {
+      issue(['ledger', 'enabled'], 'must be true when ledger.report is set');
     }
     const w = c.watchman;
     if (w.noVehicleAfterS !== 0 && w.noVehicleAfterS < 600) {

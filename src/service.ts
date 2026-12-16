@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import pino from 'pino';
 import { ADMIN_SOCKET_PATH } from './admin-contract/index.js';
 import { ArrivalLog } from './application/arrival-log.js';
@@ -39,6 +40,10 @@ import { inWindow, minutesOfDay, parseClock } from './infrastructure/local-time.
 import { tcpReachable } from './infrastructure/tcp-reachable.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { EventRing } from './infrastructure/logging/event-ring.js';
+import { createDailyReport, scheduleDailyReport } from './checker/daily.js';
+import { readLedger } from './infrastructure/ledger/read-ledger.js';
+import { SentMarker } from './infrastructure/ledger/sent-marker.js';
+import { SmtpMailer } from './infrastructure/mail/smtp-mailer.js';
 import { JsonlLedgerWriter } from './infrastructure/ledger/jsonl-ledger-writer.js';
 import { PinoLogger } from './infrastructure/logging/pino-logger.js';
 import { SystemClock } from './infrastructure/system-clock.js';
@@ -49,6 +54,7 @@ export const VERSION = '0.10.0';
 const DRIVER_CLIPS = ['goLeft', 'goRight', 'kiosk', 'exitLeft', 'exitRight', 'operator'] as const;
 const SIGNS_INTERVAL_MS = 500;
 const SIGNS_OVERRIDE_MS = 30_000;
+const DAILY_REPORT_RETRY_MS = 600_000;
 const PROBE_INTERVAL_MS = 30_000;
 const PROBE_TIMEOUT_MS = 2_000;
 const PROBE_FIRST_DELAY_MS = 5_000;
@@ -296,6 +302,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
   const monitorStop = new AbortController();
   let monitor: Promise<void> | null = null;
   let bootReset: Promise<void> | null = null;
+  let stopDaily: (() => void) | null = null;
   let stopped = false;
 
   return {
@@ -330,6 +337,27 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
         const silent = DRIVER_CLIPS.filter((name) => config.audio.clips[name] === undefined);
         if (silent.length > 0) logger.warn('audio_clips_missing', { silent });
       }
+      const report = config.ledger.report;
+      if (report !== null) {
+        const mailer = SmtpMailer.create(report.smtp, { from: report.from, to: report.to }, logger);
+        const marker = new SentMarker(join(config.ledger.path, 'report-sent'));
+        stopDaily = scheduleDailyReport(
+          createDailyReport({
+            now: () => new Date(),
+            at: report.at,
+            timeZone: config.ledger.timeZone,
+            weighbridgeId: config.weighbridgeId,
+            readText: () => readLedger(config.ledger.path),
+            lastSent: () => marker.read(),
+            markSent: (day) => marker.write(day),
+            send: (mail) => mailer.send(mail),
+            retryAfterMs: DAILY_REPORT_RETRY_MS,
+          }),
+          (error) => {
+            logger.warn('daily_report_error', { error: String(error) });
+          },
+        );
+      }
       bootReset = adamBarrier.boot();
       if (signs === null) {
         for (const side of ['LEFT', 'RIGHT'] as const satisfies readonly Side[]) {
@@ -362,6 +390,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
       if (stopped) return;
       stopped = true;
       logger.info('shutdown_started');
+      stopDaily?.();
       monitorStop.abort();
       await coordinator.shutdown();
       ports.audio.stop();
