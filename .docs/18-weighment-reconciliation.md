@@ -1,6 +1,6 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). Stages 3 to 5 not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). The read-only page is built (0.12.0, §7.9). Stages 3 to 5 not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
 style, plain-reading); their findings are folded in (§17). v2 adds the owner's
 answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
@@ -332,6 +332,21 @@ reduced to "enable the event file on wb1".
 - It runs inside the service (one minute timer), so it needs no host cron and no sudo. The sent
   day is in `report-sent` next to the event file. Config and rollback: [06](06-configuration.md).
 - The WhatsApp digest (`--send`) uses the same wording and stays available, unscheduled.
+
+### 7.9 Stage 4, the page, as built (0.12.0)
+
+A much smaller page than §8 describes: read only, no review notes, no SQLite.
+
+- Port **8090** on each weighbridge host, plain HTTP, behind a password (`ledger.page.token`,
+  [06](06-configuration.md)). It is a second Fastify app in the same service and reads the event
+  files on each request. It has two routes, `/` and `/report.csv`, and refuses every other path
+  and method.
+- `/` shows the day's totals with the difference count and percentage, a table of every truck
+  (time, side, plate, result, why, expected number, expected and scanned codes, weight, flags),
+  and the callbacks that matched no truck. `?day=` and `?only=different` as in 06.
+- Everything the camera or kiosk sent is HTML-escaped, and the response has a strict
+  `Content-Security-Policy`.
+- Review notes, the backend name of the scanned vehicle and any write action are not built.
 
 ## 8. Architecture, deploy and rollback
 

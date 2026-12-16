@@ -60,6 +60,7 @@ export interface Site {
   service: Service;
   config: AppConfig;
   httpPort: number;
+  pagePort: number;
   socket: string;
   logs: string[];
   stop(): Promise<void>;
@@ -75,6 +76,7 @@ export async function startSite(
   const led = await FakeTelnetSign.start();
   const kiosk = await LocalHttp.start();
   const httpPort = await freePort();
+  const pagePort = await freePort();
   const socket = join(mkdtempSync(join(tmpdir(), 'wb-')), 'admin.sock');
   const unit = { host: '127.0.0.1', port: led.port };
   const config = parseConfig(
@@ -102,6 +104,7 @@ export async function startSite(
   const logs: string[] = [];
   const service = createService(config, {
     adminSocketPath: socket,
+    pagePort,
     logDestination: {
       write: (line: string) => (logs.push(line), true),
     } as unknown as NodeJS.WritableStream,
@@ -117,6 +120,7 @@ export async function startSite(
     service,
     config,
     httpPort,
+    pagePort,
     socket,
     logs,
     async stop() {

@@ -168,6 +168,7 @@ describe('config', () => {
       maxBytes: 67_108_864,
       timeZone: 'Asia/Muscat',
       report: null,
+      page: null,
     });
     expect(load((c) => (c.ledger = { enabled: true })).ledger.enabled).toBe(true);
     fails((c) => (c.ledger = { maxBytes: 100 }), 'ledger.maxBytes');
@@ -194,6 +195,18 @@ describe('config', () => {
     fails(on(report({ at: '7am' })), 'ledger.report.at');
     fails(on(report({ colour: 'red' })), 'colour');
     fails((c) => (c.ledger = { enabled: false, report: report() }), 'ledger.enabled');
+  });
+
+  it('the page needs the event file and a password of at least 16 characters', () => {
+    const page = (token: string) => (c: Record<string, Record<string, unknown>>) => {
+      c.ledger = { enabled: true, page: { token } };
+    };
+    expect(load(page('0123456789abcdef')).ledger.page).toEqual({ token: '0123456789abcdef' });
+    fails(page('short'), 'ledger.page.token');
+    fails(
+      (c) => (c.ledger = { enabled: false, page: { token: '0123456789abcdef' } }),
+      'ledger.enabled',
+    );
   });
 
   it('checks the watchman ranges', () => {

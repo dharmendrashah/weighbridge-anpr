@@ -212,6 +212,20 @@ describe('the whole service over real sockets', () => {
     expect(site.logs.join('\n')).not.toContain('secret-pw');
   });
 
+  it('the page is served on its own port behind its password, and only when configured', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledger-')), 'ledger');
+    site = await startSite({
+      ledger: { enabled: true, path: dir, page: { token: 'page-password-0123' } },
+    });
+    const url = `http://127.0.0.1:${site.pagePort}/`;
+    expect((await fetch(url)).status).toBe(401);
+    const auth = `Basic ${Buffer.from('x:page-password-0123').toString('base64')}`;
+    const page = await fetch(url, { headers: { authorization: auth } });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('WB-IT');
+    expect((await fetch(`${base()}/`)).status).toBe(404);
+  });
+
   it('401 without the token, 409 while a cycle is active, same vehicle retry is idempotent', async () => {
     site = await startSite();
     expect((await postVehicle('A1', 'LEFT', 'wrong')).status).toBe(401);

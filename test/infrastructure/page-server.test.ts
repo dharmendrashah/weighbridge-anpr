@@ -1,0 +1,157 @@
+import type { FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createPageServer } from '../../src/infrastructure/http/page-server.js';
+
+const ledger = [
+  { ev: 'service_started', version: '0.12.0' },
+  {
+    ev: 'cycle_started',
+    cycleId: 'c1',
+    vehicleNumber: '3422',
+    side: 'LEFT',
+    expectedBackendId: 'ab24',
+  },
+  {
+    ev: 'weighment_reported',
+    cycleId: 'c1',
+    outcome: 'pass',
+    scan: 'SAME',
+    backendId: 'ab24',
+    weight: '1',
+  },
+  { ev: 'cycle_completed', cycleId: 'c1' },
+  {
+    ev: 'cycle_started',
+    cycleId: 'c2',
+    vehicleNumber: '5840',
+    side: 'LEFT',
+    expectedBackendId: 'ab24',
+  },
+  {
+    ev: 'weighment_reported',
+    cycleId: 'c2',
+    outcome: 'pass',
+    scan: 'DIFFERENT',
+    backendId: 'zz',
+    weight: '2',
+  },
+  { ev: 'cycle_completed', cycleId: 'c2' },
+]
+  .map((e, i) =>
+    JSON.stringify({ v: 1, seq: i + 1, boot: 'b', ts: '2026-12-15T06:00:00Z', wb: 'WB-T', ...e }),
+  )
+  .join('\n');
+
+const basic = (password: string, user = 'anyone') =>
+  `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`;
+const GOOD = { authorization: basic('s3cret-token-value') };
+
+let app: FastifyInstance | undefined;
+afterEach(async () => {
+  await app?.close();
+});
+const server = (text = ledger) => {
+  app = createPageServer({
+    token: 's3cret-token-value',
+    readText: () => Promise.resolve(text),
+    now: () => new Date('2026-12-16T12:00:00Z'),
+    timeZone: 'Asia/Muscat',
+    weighbridgeId: 'WB-T',
+  });
+  return app;
+};
+
+describe('the page server', () => {
+  it.each([
+    ['no password', {}],
+    ['a wrong password', { authorization: basic('nope') }],
+    ['a different scheme', { authorization: 'Bearer s3cret-token-value' }],
+    ['a broken header', { authorization: 'Basic %%%' }],
+  ])('asks for a password: %s', async (_name, headers) => {
+    const r = await server().inject({ method: 'GET', url: '/', headers });
+    expect(r.statusCode).toBe(401);
+    expect(r.headers['www-authenticate']).toMatch(/^Basic realm=/);
+    expect(r.body).not.toContain('WB-T');
+  });
+
+  it('any user name works with the right password', async () => {
+    const r = await server().inject({
+      method: 'GET',
+      url: '/',
+      headers: { authorization: basic('s3cret-token-value', '') },
+    });
+    expect(r.statusCode).toBe(200);
+  });
+
+  it('shows the day asked for, as HTML that is not kept or framed', async () => {
+    const r = await server().inject({ method: 'GET', url: '/?day=2026-12-15', headers: GOOD });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toMatch(/^text\/html/);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.headers['x-content-type-options']).toBe('nosniff');
+    expect(r.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(r.body).toContain('1 of 2');
+    expect(r.body).toContain('5840');
+  });
+
+  it('today is the default, and today has no next day', async () => {
+    const r = await server().inject({ method: 'GET', url: '/', headers: GOOD });
+    expect(r.body).toContain('2026-12-16');
+    expect(r.body).toContain('No trucks weighed');
+    expect(r.body).not.toContain('Next day');
+  });
+
+  it('only=different filters the rows', async () => {
+    const r = await server().inject({
+      method: 'GET',
+      url: '/?day=2026-12-15&only=different',
+      headers: GOOD,
+    });
+    expect(r.body.match(/<tr class="row/g)).toHaveLength(1);
+  });
+
+  it.each(['/?day=monday', '/?day=2026-13-45x', '/report.csv?day=nope'])(
+    'refuses a bad day: %s',
+    async (url) => {
+      const r = await server().inject({ method: 'GET', url, headers: GOOD });
+      expect(r.statusCode).toBe(400);
+    },
+  );
+
+  it('serves the CSV of the day as a download', async () => {
+    const r = await server().inject({
+      method: 'GET',
+      url: '/report.csv?day=2026-12-15',
+      headers: GOOD,
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toMatch(/^text\/csv/);
+    expect(r.headers['content-disposition']).toBe('attachment; filename="WB-T-2026-12-15.csv"');
+    expect(r.body.split('\n')).toHaveLength(3);
+  });
+
+  it('the CSV needs the password too', async () => {
+    expect((await server().inject({ method: 'GET', url: '/report.csv' })).statusCode).toBe(401);
+  });
+
+  it('only reads: other methods and paths are not served', async () => {
+    const a = server();
+    expect((await a.inject({ method: 'POST', url: '/', headers: GOOD })).statusCode).toBe(404);
+    expect(
+      (await a.inject({ method: 'GET', url: '/admin/status', headers: GOOD })).statusCode,
+    ).toBe(404);
+  });
+
+  it('an unreadable ledger is a 500 without the details', async () => {
+    app = createPageServer({
+      token: 's3cret-token-value',
+      readText: () => Promise.reject(new Error('/app/data/ledger EACCES')),
+      now: () => new Date('2026-12-16T12:00:00Z'),
+      timeZone: 'Asia/Muscat',
+      weighbridgeId: 'WB-T',
+    });
+    const r = await app.inject({ method: 'GET', url: '/', headers: GOOD });
+    expect(r.statusCode).toBe(500);
+    expect(r.body).not.toContain('EACCES');
+  });
+});

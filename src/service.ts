@@ -40,6 +40,7 @@ import { inWindow, minutesOfDay, parseClock } from './infrastructure/local-time.
 import { tcpReachable } from './infrastructure/tcp-reachable.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { EventRing } from './infrastructure/logging/event-ring.js';
+import { createPageServer, PAGE_PORT } from './infrastructure/http/page-server.js';
 import { createDailyReport, scheduleDailyReport } from './checker/daily.js';
 import { readLedger } from './infrastructure/ledger/read-ledger.js';
 import { SentMarker } from './infrastructure/ledger/sent-marker.js';
@@ -66,6 +67,8 @@ export interface ServiceOptions {
   readonly adminSocketPath?: string;
   readonly logDestination?: NodeJS.WritableStream;
   readonly clock?: Clock;
+  /** Tests only. The page is on 8090 in production. */
+  readonly pagePort?: number;
 }
 
 /** Wires the real adapters to the application. No container, no globals. */
@@ -290,6 +293,17 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     pino: pinoLogger,
     metrics,
   });
+  const pageConfig = config.ledger.page;
+  const pageApp =
+    pageConfig === null
+      ? null
+      : createPageServer({
+          token: pageConfig.token,
+          readText: () => readLedger(config.ledger.path),
+          now: () => new Date(),
+          timeZone: config.ledger.timeZone,
+          weighbridgeId: config.weighbridgeId,
+        });
   const adminApp = createAdminServer({
     operator,
     status,
@@ -377,6 +391,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
         watchman?.run(monitorStop.signal) ?? Promise.resolve(),
       ]).then(() => undefined);
       await publicApp.listen({ host: config.http.host, port: config.http.port });
+      await pageApp?.listen({ host: config.http.host, port: options.pagePort ?? PAGE_PORT });
       await listenOnSocket(adminApp, socketPath);
       logger.info('listening', {
         host: config.http.host,
@@ -398,7 +413,13 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
         barrier.shutdown(SHUTDOWN_RELAY_BUDGET_MS),
         signs?.stopMessage() ?? Promise.resolve(),
       ]);
-      await Promise.all([publicApp.close(), adminApp.close(), monitor, bootReset]);
+      await Promise.all([
+        publicApp.close(),
+        adminApp.close(),
+        pageApp?.close(),
+        monitor,
+        bootReset,
+      ]);
       await rm(socketPath, { force: true });
       logger.info('shutdown_done');
       await ledger?.stop();

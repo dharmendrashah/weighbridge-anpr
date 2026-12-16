@@ -11,6 +11,8 @@ export interface DayReport {
   readonly counts: Readonly<Partial<Record<Verdict, number>>>;
   /** Callbacks the controller refused with no visit to put them in. */
   readonly refused: number;
+  /** Those callbacks, for the page. */
+  readonly unmatched: readonly Orphan[];
   readonly different: readonly Visit[];
   readonly visits: readonly Visit[];
 }
@@ -29,7 +31,7 @@ export function localDay(iso: string, timeZone: string): string {
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
-const localTime = (iso: string, timeZone: string): string =>
+export const localTime = (iso: string, timeZone: string): string =>
   `${part(iso, timeZone, 'hour', { hour: '2-digit', minute: '2-digit' })}:${part(iso, timeZone, 'minute', { hour: '2-digit', minute: '2-digit' })}`;
 
 export function dayReport(input: {
@@ -41,6 +43,7 @@ export function dayReport(input: {
 }): DayReport {
   const { timeZone, day } = input;
   const visits = input.visits.filter((v) => localDay(v.startedAt, timeZone) === day);
+  const unmatched = input.orphans.filter((o) => localDay(o.ts, timeZone) === day);
   const counts: Partial<Record<Verdict, number>> = {};
   for (const v of visits) counts[v.verdict] = (counts[v.verdict] ?? 0) + 1;
   const count = (list: readonly Verdict[]) => list.reduce((sum, k) => sum + (counts[k] ?? 0), 0);
@@ -51,7 +54,8 @@ export function dayReport(input: {
     weighed: count(WEIGHED),
     checked: count(['SAME', 'DIFFERENT']),
     counts,
-    refused: input.orphans.filter((o) => localDay(o.ts, timeZone) === day).length,
+    refused: unmatched.length,
+    unmatched,
     different: visits.filter((v) => v.verdict === 'DIFFERENT'),
     visits,
   };

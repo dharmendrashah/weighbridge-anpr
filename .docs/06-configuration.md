@@ -190,6 +190,20 @@ The day sent is written to `report-sent` in the ledger folder only once the mail
 restart does not repeat it and a missed morning is made up when the service is next up. A failed
 send is tried again every 10 minutes and logs `report_email_failed`.
 
+**`ledger.page`** (off unless set; needs `ledger.enabled: true`) serves a read-only page on **port 8090**:
+`http://<host>:8090/`. The browser asks for a password: type anything as the user name and
+`token` as the password (at least 16 characters). Rollout order is the same: image first, then the key.
+
+```json
+"ledger": { "enabled": true, "page": { "token": "a-long-random-password" } }
+```
+
+It shows one site day: trucks weighed, how many scans differ (count and percentage), a row per
+truck with both codes, and the weighings that matched no truck. `?day=YYYY-MM-DD` picks the day,
+`?only=different` keeps the differences, and `/report.csv?day=…` downloads the CSV. It only reads.
+The port is fixed and `deploy/docker-compose.yml` publishes it. It is plain HTTP, so keep it on the
+site network and NetBird; the password is only a guard against a stray visitor.
+
 ### Cycle timings
 
 Timer start and end points are defined in [03 §3](03-cycle-flow.md).

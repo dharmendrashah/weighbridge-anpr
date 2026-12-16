@@ -168,6 +168,11 @@ const ledgerSchema = z.strictObject({
     })
     .nullable()
     .default(null),
+  /** Off unless set. A read-only page on port 8090 behind this password; see `createPageServer`. */
+  page: z
+    .strictObject({ token: z.string().min(16) })
+    .nullable()
+    .default(null),
 });
 
 export const configSchema = z
@@ -234,8 +239,8 @@ export const configSchema = z
         if (c.led[side] === undefined) issue(['led', side], 'required when led.enabled is true');
       }
     }
-    if (c.ledger.report !== null && !c.ledger.enabled) {
-      issue(['ledger', 'enabled'], 'must be true when ledger.report is set');
+    if ((c.ledger.report !== null || c.ledger.page !== null) && !c.ledger.enabled) {
+      issue(['ledger', 'enabled'], 'must be true when ledger.report or ledger.page is set');
     }
     const w = c.watchman;
     if (w.noVehicleAfterS !== 0 && w.noVehicleAfterS < 600) {
