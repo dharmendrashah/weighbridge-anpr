@@ -1,6 +1,6 @@
 {
   "name": "wb-hardware-controller",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "private": true,
   "description": "Weighbridge hardware controller: boom barriers, position sensors, LED, speaker and kiosk hand-off",
   "type": "module",
