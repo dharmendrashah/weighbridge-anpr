@@ -71,6 +71,9 @@ const summary = (r: DayReport): string => {
       ['Not admitted (ANPR saw it, no cycle started)', share(r.notAdmitted.length, r.total)],
     );
   }
+  if (r.sensorFaults.length > 0) {
+    lines.push(['  of which position sensor fault', String(r.sensorFaults.length)]);
+  }
   if (r.unclassified.length > 0) {
     lines.push(['No cycle, cause not recorded', String(r.unclassified.length)]);
   }

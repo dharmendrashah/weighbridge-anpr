@@ -1,4 +1,4 @@
-import type { Orphan, OrphanKind, Verdict, Visit } from './visits.js';
+import { SENSOR_FAULT, type Orphan, type OrphanKind, type Verdict, type Visit } from './visits.js';
 
 export interface DayReport {
   readonly day: string;
@@ -13,6 +13,8 @@ export interface DayReport {
   readonly missed: readonly Orphan[];
   /** Kiosk weighings with no cycle where ANPR sent the plate and no cycle was started. */
   readonly notAdmitted: readonly Orphan[];
+  /** The not admitted trucks that were refused because of a sensor reading. */
+  readonly sensorFaults: readonly Orphan[];
   /** Kiosk weighings with no cycle from before the cause was recorded. */
   readonly unclassified: readonly Orphan[];
   /** Other callbacks the controller refused: failed weighings and trucks that had a cycle. */
@@ -65,6 +67,7 @@ export function dayReport(input: {
     counts,
     missed: ofKind('MISSED'),
     notAdmitted: ofKind('NOT_ADMITTED'),
+    sensorFaults: ofKind('NOT_ADMITTED').filter((o) => o.cause.startsWith(SENSOR_FAULT)),
     unclassified: ofKind('NO_CYCLE'),
     refused: ofKind('REFUSED').length,
     unmatched,
@@ -110,6 +113,9 @@ export function digestLine(r: DayReport): string {
       `Missed: ${share(r.missed.length, r.total)}.`,
       `Not admitted: ${share(r.notAdmitted.length, r.total)}.`,
     );
+  }
+  if (r.sensorFaults.length > 0) {
+    parts.push(`${String(r.sensorFaults.length)} not admitted because of a position sensor fault.`);
   }
   if (count(r, 'NO_EXPECTED_ID') > 0)
     parts.push(`${String(count(r, 'NO_EXPECTED_ID'))} had no expected code.`);
@@ -162,6 +168,9 @@ export function emailMessage(r: DayReport, csv: string): Mail {
       `Missed (ANPR did not detect the truck): ${share(r.missed.length, r.total)}`,
       `Not admitted (ANPR saw the truck, no cycle was started): ${share(r.notAdmitted.length, r.total)}`,
     );
+  }
+  if (r.sensorFaults.length > 0) {
+    lines.push(`  of which position sensor fault: ${String(r.sensorFaults.length)}`);
   }
   if (r.missed.length > 0) subject += `, ${String(r.missed.length)} missed`;
   if (r.notAdmitted.length > 0) subject += `, ${String(r.notAdmitted.length)} not admitted`;

@@ -37,7 +37,12 @@ const orphan = (over: Partial<Orphan> = {}): Orphan => ({
 const missed = (over: Partial<Orphan> = {}): Orphan =>
   orphan({ kind: 'MISSED', cause: 'not_detected', vehicleNo: '8570MR', weight: '20220', ...over });
 const notAdmitted = (over: Partial<Orphan> = {}): Orphan =>
-  orphan({ kind: 'NOT_ADMITTED', cause: 'exit_end_high', vehicleNo: '8474BA', ...over });
+  orphan({
+    kind: 'NOT_ADMITTED',
+    cause: 'position_sensor_fault (exit_end_high)',
+    vehicleNo: '8474BA',
+    ...over,
+  });
 const report = (visits: Visit[], orphans: Orphan[] = [], day = '2026-12-16') =>
   dayReport({ visits, orphans, day, timeZone: TZ, weighbridgeId: 'WB02' });
 
@@ -220,6 +225,17 @@ describe('the email', () => {
     );
   });
 
+  it('says how many not admitted trucks were a position sensor fault', () => {
+    const r = report([], [notAdmitted(), notAdmitted({ cause: 'waiting_turn' })]);
+    expect(r.sensorFaults).toHaveLength(1);
+    const { text } = emailMessage(r, 'x');
+    expect(text).toContain('of which position sensor fault: 1');
+    expect(digestLine(r)).toContain('1 not admitted because of a position sensor fault.');
+    expect(
+      emailMessage(report([], [notAdmitted({ cause: 'waiting_turn' })]), 'x').text,
+    ).not.toContain('position sensor fault');
+  });
+
   it('lists each missed and not admitted truck with the weight and the cause', () => {
     const { text } = emailMessage(
       report([visit({ verdict: 'SAME' })], [missed(), notAdmitted()]),
@@ -228,7 +244,9 @@ describe('the email', () => {
     expect(text).toContain('Trucks weighed: 3');
     expect(text).toContain('Missed (ANPR did not detect the truck): 1 of 3 (33.3%)');
     expect(text).toContain('- 8570MR at 11:00, weight 20220');
-    expect(text).toContain('- 8474BA at 11:00, weight 19840, ANPR saw it, refused: exit_end_high');
+    expect(text).toContain(
+      '- 8474BA at 11:00, weight 19840, ANPR saw it, refused: position_sensor_fault (exit_end_high)',
+    );
   });
 
   it('attaches the CSV under a name with the weighbridge and the day', () => {
@@ -267,7 +285,7 @@ describe('the CSV', () => {
       '2026-12-16,10:30,LEFT,3422,SAME,,3422YB,ab24acd3-451b,ab24acd3-451b,19820,',
     );
     expect(rows[3]).toBe(
-      '2026-12-16,11:00,,8474BA,NOT_ADMITTED,exit_end_high,,,db8c,19840,duplicate',
+      '2026-12-16,11:00,,8474BA,NOT_ADMITTED,position_sensor_fault (exit_end_high),,,db8c,19840,duplicate',
     );
     expect(rows[4]).toContain(',REFUSED,no_active_cycle,');
   });

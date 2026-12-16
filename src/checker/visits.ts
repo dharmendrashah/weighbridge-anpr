@@ -46,13 +46,25 @@ export interface Orphan {
   readonly weight: string | null;
   readonly backendId: string | null;
   readonly kind: OrphanKind;
-  /** `not_detected` for MISSED, the refusal reason for NOT_ADMITTED, else the callback's `why`. */
+  /**
+   * `not_detected` for MISSED. For NOT_ADMITTED the refusal reason, written as
+   * `position_sensor_fault (reason)` when a sensor reading caused it. Else the callback's `why`.
+   */
   readonly cause: string;
   readonly flags: readonly string[];
 }
 
 /** From 0.14.0 the event file holds `admission_rejected`, so a sighting can be looked for. */
 const SIGHTINGS_FROM: readonly [number, number] = [0, 14];
+/** Refusals that come from what the platform sensors read, not from the queue. */
+const SENSOR_REASONS: ReadonlySet<string> = new Set([
+  'exit_end_high',
+  'middle_high',
+  'pad_occupied',
+  'sensors_unknown',
+  'sensors_unreadable',
+]);
+export const SENSOR_FAULT = 'position_sensor_fault';
 const SIGHTING_WINDOW_MS = 5 * 60 * 1000;
 const DUPLICATE_WINDOW_MS = 30 * 60 * 1000;
 /** The callback itself says a cycle existed for this truck, so it was not missed. */
@@ -111,7 +123,8 @@ function classify(
     else if (recordedFromMs === null || ms < recordedFromMs) kind = 'NO_CYCLE';
     else if (near.length > 0) {
       kind = 'NOT_ADMITTED';
-      cause = near.find((s) => s.reason !== null)?.reason ?? o.why;
+      const reason = near.find((s) => s.reason !== null)?.reason ?? o.why;
+      cause = SENSOR_REASONS.has(reason) ? `${SENSOR_FAULT} (${reason})` : reason;
     } else {
       kind = 'MISSED';
       cause = 'not_detected';

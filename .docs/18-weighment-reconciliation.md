@@ -367,6 +367,10 @@ the kiosk. The kiosk reports the weighing and the controller has no cycle for it
   - **NOT_ADMITTED**: a sighting. ANPR sent the plate and the controller did not start a cycle.
     The cause is the refusal reason (`bridge_busy`, `exit_end_high`, `platform_occupied`,
     `waiting_turn`, and so on), so sensor and queue faults show up here and not as camera misses.
+    When the refusal came from a sensor reading (`exit_end_high`, `middle_high`, `pad_occupied`,
+    `sensors_unknown`, `sensors_unreadable`) the cause is written
+    `position_sensor_fault (exit_end_high)`: the truck was ours to admit and the sensor stopped it.
+    The email, digest and page count these as "of which position sensor fault".
   - **NO_CYCLE**: the callback is from before the first 0.14.0 start, so sightings were not
     recorded and the cause is not known. This is only a transition for the first days.
   - **REFUSED**: a failed weighing, or a callback for a truck that did have a cycle

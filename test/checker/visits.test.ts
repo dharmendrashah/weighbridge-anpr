@@ -202,7 +202,33 @@ describe('a weighing with no cycle', () => {
       rejection('8570', 'exit_end_high', T('09:58:00')),
       refusedPass(),
     );
-    expect(orphans[0]).toMatchObject({ kind: 'NOT_ADMITTED', cause: 'exit_end_high' });
+    expect(orphans[0]).toMatchObject({
+      kind: 'NOT_ADMITTED',
+      cause: 'position_sensor_fault (exit_end_high)',
+    });
+  });
+
+  it.each([
+    'exit_end_high',
+    'middle_high',
+    'pad_occupied',
+    'sensors_unknown',
+    'sensors_unreadable',
+  ])('says position sensor fault when the refusal was a sensor reading: %s', (reason) => {
+    const { orphans } = build(booted(), rejection('8570', reason, T('09:58:00')), refusedPass());
+    expect(orphans[0]).toMatchObject({
+      kind: 'NOT_ADMITTED',
+      cause: `position_sensor_fault (${reason})`,
+    });
+  });
+
+  it('keeps the plain reason for a queue or bridge refusal', () => {
+    const { orphans } = build(
+      booted(),
+      rejection('8570', 'waiting_turn', T('09:58:00')),
+      refusedPass(),
+    );
+    expect(orphans[0]?.cause).toBe('waiting_turn');
   });
 
   it('matches the kiosk number to the camera digits, and a later sighting counts too', () => {

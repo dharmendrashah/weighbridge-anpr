@@ -81,7 +81,12 @@ describe('the day page', () => {
 
   const gone = () => [
     { ...orphan, kind: 'MISSED' as const, cause: 'not_detected', vehicleNo: '8570MR' },
-    { ...orphan, kind: 'NOT_ADMITTED' as const, cause: 'exit_end_high', vehicleNo: '8474BA' },
+    {
+      ...orphan,
+      kind: 'NOT_ADMITTED' as const,
+      cause: 'position_sensor_fault (exit_end_high)',
+      vehicleNo: '8474BA',
+    },
   ];
 
   it('shows missed and not admitted trucks as rows, and as metrics of the total', () => {
@@ -93,7 +98,8 @@ describe('the day page', () => {
     expect(html).toContain('8570MR');
     expect(html).toContain('not_detected');
     expect(html).toContain('8474BA');
-    expect(html).toContain('exit_end_high');
+    expect(html).toContain('position_sensor_fault (exit_end_high)');
+    expect(html).toContain('of which position sensor fault');
     expect(html.match(/<tr class="row miss/g)).toHaveLength(1);
   });
 
