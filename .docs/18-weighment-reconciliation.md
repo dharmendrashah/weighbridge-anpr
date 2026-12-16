@@ -1,6 +1,6 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT v2 for owner approval (2026-12-16). Not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stages 2 to 5 not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
 style, plain-reading); their findings are folded in (§17). v2 adds the owner's
 answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
@@ -243,6 +243,44 @@ RC-S13, RC-K1, RC-K3, RC-K4, RC-K7 to RC-K10).
   from). Accepted callbacks and late passes are checked.
 - One `scan_check` log line per callback and `Metrics` counters, shown in `/status`.
 - No new config key, so no image-before-config ordering for this release.
+
+### 7.6 Stage 1 as built (0.9.0)
+
+Built smaller than §7.1 and §7.2, to keep the controller simple. The differences:
+
+- **No new events.** The file holds the existing log events, listed in
+  `src/ledger-contract/index.ts`: `service_started` (version only), `cycle_started`,
+  `cycle_completed`, `cycle_aborted`, `vehicle_pass_received`, `weighment_reported`,
+  `weighment_refused`, `late_pass_accepted`, `late_pass_refused`,
+  `anpr_record_changed`, `operator_action`, `operator_forced`. They carry the same
+  fields as the log line, so the checker joins them on `cycleId`. The `arrival`,
+  `positioned`, `pushed`, `cycle_end` and `kiosk_cb` events of §7.1 are not written.
+  Added in stage 2 if the checker needs them.
+- Common fields: `v` (1), `seq` (per file, restarts at 1 in each new file), `boot`
+  (random per start), `ts`, `ev`, `wb`. There is no `mono`.
+- **Hook:** `PinoLogger` hands each listed event to the writer, before the log level
+  check, so `logLevel: error` does not thin the file. The application layer has no
+  new port and no change.
+- **Writer:** `infrastructure/ledger/jsonl-ledger-writer.ts`: queue of 1000 (drops the
+  oldest), one batch and one `datasync` at a time, line limit 8 KiB (a longer one is
+  written as its head with `"trunc":true`), a half-written last line is ended and
+  `seq` carries on. Rotation by rename at `ledger.maxBytes` and at midnight UTC
+  (`events-<UTC stamp>.jsonl`). The controller never deletes.
+- A bad disk: `ledger_unwritable` warning at most once a minute, lines are dropped and
+  counted, the open is retried every 30 s. `/admin/status` has `ledger`
+  (`{ok, queued, dropped, lastErrorAt}`, `null` when off). The controller carries on.
+- **Not built:** the watchman problem after 3 minutes of `ok:false` (§7.2). The file
+  is off by default and for one day on wb2, so the status field is enough for now.
+- **Config:** `ledger.enabled` (default `false`), `ledger.path` (absolute, default
+  `/app/data/ledger`), `ledger.maxBytes` (default 64 MiB, at least 1024). Deploy the
+  image first, then add the key.
+- **Storage:** a Docker **named volume** `data` mounted at `/app/data` (the image
+  creates `/app/data/ledger` owned by the service user, so it is writable on every
+  host, whichever script version ran the update). It survives updates and
+  `uninstall`. Read it with `wb-controller ledger [lines]`. The checker (stage 2)
+  mounts the same volume read-only.
+- Gate (§5): wb2, one day: lines match the log, cycle phase p50 and p95 within ±10% of
+  the last 200 cycles, failing-disk tests pass (they do, in CI).
 
 ## 8. Architecture, deploy and rollback
 

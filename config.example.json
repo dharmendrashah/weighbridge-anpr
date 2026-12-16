@@ -47,5 +47,8 @@
     "recentVehicleWindowS": 300,
     "lateCallbackWindowS": 900,
     "placeholderNumbers": ["0"]
+  },
+  "ledger": {
+    "enabled": false
   }
 }

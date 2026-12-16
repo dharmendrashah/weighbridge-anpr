@@ -180,7 +180,8 @@ refused before the body is read, so it logs only the source IP). A `409` also lo
 `cycle_id_differs`, `push_not_started`, `already_resolved`, `exit_only_cycle`,
 `late_window_expired` or `late_sensors_refused`. The kiosk does not retry, so these
 are the only trace. `/admin/status` (the TUI and `wb-controller status`) shows `checks` counters
-(`callback.*`, `scan.*`, `plate.*`) since the last start.
+(`callback.*`, `scan.*`, `plate.*`) since the last start, and `ledger` (`{ok, queued, dropped,
+lastErrorAt}`, or `null` when the event file is off, [18 §7.6](18-weighment-reconciliation.md)).
 
 **What the kiosk does after a non-`200` (confirmed by the site):** nothing. It
 does not retry. It goes back to waiting for the next vehicle scan. So a

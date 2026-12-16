@@ -17,7 +17,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY assets ./assets
 RUN usermod -l wb -d /home/wb -m node && groupmod -n wb node \
-    && mkdir -p /run/wb /app/config \
-    && chown wb:wb /run/wb
+    && mkdir -p /run/wb /app/config /app/data/ledger \
+    && chown wb:wb /run/wb /app/data /app/data/ledger
 USER wb
 CMD ["node", "dist/main.js"]

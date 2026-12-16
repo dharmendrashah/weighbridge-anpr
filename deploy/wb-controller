@@ -19,6 +19,7 @@ usage: wb-controller <command>
                          refused while a vehicle cycle is running, unless --force
   watchman               what is wrong right now, in plain words (exit 0 none, 1 problems, 2 no answer)
   logs [docker-logs-args]   e.g. logs -f
+  ledger [lines]         the last lines of the event file (when ledger.enabled is true), default 20
   saved-logs             logs of earlier versions, kept across updates (one .log.gz per container)
   tui [--readonly] [--operator <name>]
   bench <command>        commissioning tool (barrier and kiosk need the service stopped)
@@ -377,6 +378,7 @@ main() {
     stop) guard_idle "${1:-}"; systemctl stop "$UNIT"; say "stopped" ;;
     restart) cmd_restart "${1:-}" ;;
     logs) cmd_logs "$@" ;;
+    ledger) docker exec "$CONTAINER" tail -n "${1:-20}" /app/data/ledger/events.jsonl ;;
     saved-logs) ls -lt "$WB_HOME/logs" 2>/dev/null || say "no saved logs yet" ;;
     tui) cmd_tui "$@" ;;
     bench) cmd_bench "$@" ;;

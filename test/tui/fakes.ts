@@ -28,6 +28,7 @@ export const STATUS: AdminStatus = {
   },
   watchman: [],
   checks: {},
+  ledger: null,
   queue: null,
   guards: {
     cooldownRemainingMs: 0,

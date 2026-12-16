@@ -39,6 +39,7 @@ import { inWindow, minutesOfDay, parseClock } from './infrastructure/local-time.
 import { tcpReachable } from './infrastructure/tcp-reachable.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { EventRing } from './infrastructure/logging/event-ring.js';
+import { JsonlLedgerWriter } from './infrastructure/ledger/jsonl-ledger-writer.js';
 import { PinoLogger } from './infrastructure/logging/pino-logger.js';
 import { SystemClock } from './infrastructure/system-clock.js';
 
@@ -78,7 +79,17 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     options.logDestination ?? process.stdout,
   );
   const ring = new EventRing();
-  const logger = new PinoLogger(pinoLogger, ring);
+  const ledger = config.ledger.enabled
+    ? new JsonlLedgerWriter({
+        dir: config.ledger.path,
+        maxBytes: config.ledger.maxBytes,
+        weighbridgeId: config.weighbridgeId,
+        onProblem: (error) => {
+          logger.warn('ledger_unwritable', { error });
+        },
+      })
+    : null;
+  const logger = new PinoLogger(pinoLogger, ring, {}, ledger);
   const metrics = new Metrics(clock);
 
   const link = new AdamConnection({
@@ -223,6 +234,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     clock,
     weighbridgeId: config.weighbridgeId,
     version: VERSION,
+    ...(ledger === null ? {} : { ledger: () => ledger.status() }),
   });
   const idleMonitor = new IdleMonitor({
     sensors,
@@ -303,6 +315,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
         config: maskSecrets(config),
         holdLost: 'an operator hold set before a restart is not kept',
       });
+      logger.info('service_started', { version: VERSION });
       logger.info('sensor_map', {
         middle: 'S2',
         ends: config.sensors.ends.map((input, i) => `${endLabel(i)} = input ${String(input)}`),
@@ -359,6 +372,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
       await Promise.all([publicApp.close(), adminApp.close(), monitor, bootReset]);
       await rm(socketPath, { force: true });
       logger.info('shutdown_done');
+      await ledger?.stop();
     },
 
     /** Last resort after a crash: relays OFF and nothing else. */

@@ -1,4 +1,6 @@
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { statusSchema } from '../../src/admin-contract/index.js';
 import { adminCall, pulses, startSite, until, type Site } from './helpers.js';
@@ -150,6 +152,41 @@ describe('the whole service over real sockets', () => {
     });
     const status = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
     expect(status.checks).toMatchObject({ 'scan.DIFFERENT': 1, 'plate.digits': 1 });
+  });
+
+  it('the event file is off by default and then /status has no ledger', async () => {
+    site = await startSite();
+    const status = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
+    expect(status.ledger).toBeNull();
+  });
+
+  it('with the event file on, a visit is written to it and /status shows it is healthy', async () => {
+    const dir = join(mkdtempSync(join(tmpdir(), 'ledger-')), 'ledger');
+    site = await startSite({ ledger: { enabled: true, path: dir } });
+    await postVehicle('3422');
+    platform(true);
+    await until(() => site.kiosk.seen.length === 1, 3000, 'kiosk push');
+    await callback('vehicle pass', '3422');
+    const file = join(dir, 'events.jsonl');
+    const written = () => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+    await until(() => written().includes('weighment_reported'), 3000, 'event file');
+
+    const lines = written()
+      .split('\n')
+      .filter((l) => l !== '')
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines.map((l) => l.ev)).toEqual(
+      expect.arrayContaining([
+        'service_started',
+        'cycle_started',
+        'vehicle_pass_received',
+        'weighment_reported',
+      ]),
+    );
+    expect(lines.every((l) => l.wb === 'WB-IT' && l.v === 1)).toBe(true);
+    expect(lines.map((l) => l.seq)).toEqual(lines.map((_, i) => i + 1));
+    const status = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
+    expect(status.ledger).toMatchObject({ ok: true, dropped: 0 });
   });
 
   it('401 without the token, 409 while a cycle is active, same vehicle retry is idempotent', async () => {

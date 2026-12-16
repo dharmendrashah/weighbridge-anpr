@@ -12,6 +12,7 @@ import type { WatchedProblem, Watchman } from './watchman.js';
 import type { DeviceKey, Metrics } from './metrics.js';
 import type { BarrierController } from './ports/barrier-controller.js';
 import type { Clock } from './ports/clock.js';
+import type { LedgerStatus } from './ports/ledger-status.js';
 import type { SensorValue } from './ports/platform-sensors.js';
 
 export const SENSOR_STALE_MS = 400;
@@ -23,6 +24,7 @@ export interface DeviceSummary {
 
 export interface StatusSnapshot {
   readonly checks: Readonly<Record<string, number>>;
+  readonly ledger: LedgerStatus | null;
   readonly weighbridgeId: string;
   readonly version: string;
   readonly uptimeS: number;
@@ -73,6 +75,7 @@ export class StatusService {
       clock: Clock;
       weighbridgeId: string;
       version: string;
+      ledger?: () => LedgerStatus;
     },
   ) {
     this.startedAtMs = d.clock.monotonicMs();
@@ -132,6 +135,7 @@ export class StatusService {
       watchman: this.d.watchman?.problems() ?? [],
       queue: coordinator.queueInfo(),
       checks: metrics.checks(),
+      ledger: this.d.ledger?.() ?? null,
       guards: { ...coordinator.guardsInfo(), lastAbort: metrics.lastAbort() },
       devices: {
         barrier: {

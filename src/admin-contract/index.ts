@@ -88,6 +88,15 @@ export const statusSchema = z.object({
     .nullable()
     .default(null),
   checks: z.record(z.string(), z.number()).default({}),
+  ledger: z
+    .object({
+      ok: z.boolean(),
+      queued: z.number(),
+      dropped: z.number(),
+      lastErrorAt: z.string().nullable(),
+    })
+    .nullable()
+    .default(null),
   guards: z.object({
     cooldownRemainingMs: z.number(),
     recent: z.array(remaining),

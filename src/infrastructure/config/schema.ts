@@ -138,6 +138,16 @@ const watchmanSchema = z.strictObject({
     .default(null),
 });
 
+/** The event file for the checker ([18](../../../.docs/18-weighment-reconciliation.md)). Off unless enabled. */
+const ledgerSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  path: z
+    .string()
+    .refine((p) => p.startsWith('/'), 'must be an absolute path')
+    .default('/app/data/ledger'),
+  maxBytes: z.number().int().min(1024).default(67_108_864),
+});
+
 export const configSchema = z
   .strictObject({
     weighbridgeId: z.string().min(1),
@@ -153,6 +163,7 @@ export const configSchema = z
     cycle: cycleSchema.prefault({}),
     queue: queueSchema.prefault({}),
     watchman: watchmanSchema.prefault({}),
+    ledger: ledgerSchema.prefault({}),
   })
   .superRefine((c, ctx) => {
     const issue = (path: (string | number)[], message: string): void => {

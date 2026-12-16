@@ -157,6 +157,16 @@ site sets its own.
 | `watchman.quietHours`       | `{"from":"00:00","to":"06:00","timeZone":"Asia/Muscat"}` | `no_vehicle` only. `null` for none. `from` and `to` are `HH:MM`, may cross midnight, and must differ.                                            |
 | `watchman.whatsapp`         | `null`                                                   | `{ "gatewayUrl", "contentSid", "phoneNumbers": ["+91..."], "timeoutMs": 10000 }`. Posts each message to the gateway. Secret: keep it out of git. |
 
+### Event file (`ledger`)
+
+Off unless enabled. Writes selected log events to a JSON-lines file for the checker of [18](18-weighment-reconciliation.md). Never changes a cycle.
+
+| Key               | Default            | Notes                                                                                        |
+| ----------------- | ------------------ | -------------------------------------------------------------------------------------------- |
+| `ledger.enabled`  | `false`            | Deploy the image first, then add the key.                                                    |
+| `ledger.path`     | `/app/data/ledger` | Absolute path inside the container. The `data` volume is mounted at `/app/data`.             |
+| `ledger.maxBytes` | `67108864`         | The file is renamed and a new one started at this size, and at midnight UTC (at least 1024). |
+
 ### Cycle timings
 
 Timer start and end points are defined in [03 §3](03-cycle-flow.md).

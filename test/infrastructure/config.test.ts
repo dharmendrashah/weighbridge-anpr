@@ -161,6 +161,18 @@ describe('config', () => {
     expect(c.watchman.whatsapp).toBeNull();
   });
 
+  it('the event file is off by default, with a path and a size limit', () => {
+    expect(load().ledger).toEqual({
+      enabled: false,
+      path: '/app/data/ledger',
+      maxBytes: 67_108_864,
+    });
+    expect(load((c) => (c.ledger = { enabled: true })).ledger.enabled).toBe(true);
+    fails((c) => (c.ledger = { maxBytes: 100 }), 'ledger.maxBytes');
+    fails((c) => (c.ledger = { path: 'data/ledger' }), 'ledger.path');
+    fails((c) => (c.ledger = { enabled: true, colour: 'red' }), 'colour');
+  });
+
   it('checks the watchman ranges', () => {
     fails((c) => (c.watchman = { intervalS: 1 }), 'watchman.intervalS');
     fails((c) => (c.watchman = { noVehicleAfterS: 100 }), 'watchman.noVehicleAfterS');
