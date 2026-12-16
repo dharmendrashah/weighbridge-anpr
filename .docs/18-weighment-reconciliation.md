@@ -1,6 +1,6 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stages 2 to 5 not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). Stages 3 to 5 not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
 style, plain-reading); their findings are folded in (§17). v2 adds the owner's
 answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
@@ -281,6 +281,41 @@ Built smaller than §7.1 and §7.2, to keep the controller simple. The differenc
   mounts the same volume read-only.
 - Gate (§5): wb2, one day: lines match the log, cycle phase p50 and p95 within ±10% of
   the last 200 cycles, failing-disk tests pass (they do, in CI).
+
+### 7.7 Stage 2 as built (0.10.0)
+
+Much smaller than §8, §9 and §11. Nothing new runs all day.
+
+- **A command, not a service.** `wb-controller report [--day today|yesterday|YYYY-MM-DD]
+[--csv] [--send]` runs `node dist/checker.js` inside the running container, reads the
+  event files from the `data` volume, and prints. It has no database: it rebuilds the day
+  from the files each time (about 11 trucks a day, so milliseconds). No compose profile,
+  no second container, no `WB_LEDGER`, no rollback ordering. A run cannot touch a cycle.
+- **Layering.** `src/checker/` (pure: `visits.ts`, `report.ts`, `run.ts`) imports nothing
+  of the controller, enforced by `eslint.config.js`. `src/checker.ts` is the entry, and
+  `infrastructure/ledger/read-ledger.ts` reads the files (archives by name, then the
+  current one).
+- **A visit** is one `cycle_started`. Its result comes from the controller's own
+  `scan` field on `weighment_reported` (or `late_pass_accepted`, which now carries
+  `lateOf`, the aborted cycle it settles): `SAME`, `DIFFERENT`, `NO_EXPECTED_ID`,
+  `NO_SCANNED_ID`. Otherwise `WEIGH_FAILED`, `NOT_WEIGHED` (with the abort reason, or
+  `restart` when a later `service_started` follows) or `OPEN`.
+- **Flags:** `late_pass`, `operator_action`, `plate_disagrees`, `anpr_record_changed`,
+  `duplicate_callback`, `multi_backend_id`, `aborted_after_pass`. A refused callback with
+  no visit is counted as "not matched to a truck".
+- **Day** = the site day in `ledger.timeZone` (default `Asia/Muscat`), ending at local
+  midnight. A percentage is shown only from 20 checked visits.
+- **Digest** = one line in plain words through the existing `watchman.whatsapp` gateway
+  (counts, then each scan that does not match, with both short codes and the time).
+  `--send` exits `1` if there is no gateway or it refuses. **Nothing schedules it yet.**
+  Run it by hand, or from a cron or systemd timer once the owner agrees the wording.
+- **CSV** columns: `day,time,side,plate,result,why,expected_number,expected_code,
+scanned_code,weight,flags`. A field starting with `=`, `+`, `-` or `@` gets a `'`.
+- **Not built (deferred to stage 3 with the real backend):** the backend by-id client
+  and its port, naming the scanned vehicle, `backend.jsonl`, the plate cross-check
+  part 2, SQLite, the page, the review notes, retention, the lookalike flag, the
+  `repeat_in_day` and weight flags. Dedup by `(boot, seq)` is **not** done, because
+  `seq` restarts in each file; each file is read once.
 
 ## 8. Architecture, deploy and rollback
 

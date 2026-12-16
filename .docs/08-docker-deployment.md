@@ -67,7 +67,7 @@ volumes:
 
 Why these choices:
 
-- **`data` is a named volume, not a host folder.** Docker copies the image's `/app/data` (owned by the service user) into a new named volume, so the service can write to it on every host, whichever script version ran the update. A missing host folder would be created by Docker as root and be unwritable. `wb-controller ledger [lines]` shows the end of the file. `uninstall` keeps the volume.
+- **`data` is a named volume, not a host folder.** Docker copies the image's `/app/data` (owned by the service user) into a new named volume, so the service can write to it on every host, whichever script version ran the update. A missing host folder would be created by Docker as root and be unwritable. `wb-controller ledger [lines]` shows the end of the file, and `wb-controller report` summarises a day from it ([18 §7.7](18-weighment-reconciliation.md)). `uninstall` keeps the volume.
 
 - **Mount the directory, not the file.** A single-file bind mount pins the
   file's inode. An editor that saves by replacing the file leaves the running

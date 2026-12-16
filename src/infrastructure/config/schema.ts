@@ -146,6 +146,11 @@ const ledgerSchema = z.strictObject({
     .refine((p) => p.startsWith('/'), 'must be an absolute path')
     .default('/app/data/ledger'),
   maxBytes: z.number().int().min(1024).default(67_108_864),
+  /** The site's day for the report. A day ends at local midnight. */
+  timeZone: z
+    .string()
+    .refine(isTimeZone, 'not a time zone name such as Asia/Muscat')
+    .default('Asia/Muscat'),
 });
 
 export const configSchema = z

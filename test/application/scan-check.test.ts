@@ -81,7 +81,8 @@ describe('scan check on the kiosk callback', () => {
     expect(h.logger.find('cycle_aborted')?.fields).toMatchObject({ reason: 'weighment_timeout' });
     h.truckOn();
     expect(await pass(h, '3422', 'ab24')).toBe('late_pass');
-    expect(logged(h, 'late_pass_accepted')).toMatchObject({ scan: 'SAME' });
+    const aborted = h.logger.find('cycle_aborted')?.fields.cycleId;
+    expect(logged(h, 'late_pass_accepted')).toMatchObject({ scan: 'SAME', lateOf: aborted });
     expect(h.metrics.checks()).toMatchObject({ 'scan.SAME': 1, 'callback.late_pass': 1 });
   });
 });

@@ -29,5 +29,6 @@ export default tseslint.config(
   layer(['src/application/**'], ['**/infrastructure/**', '**/tui/**', '**/admin-contract/**', '**/service.js', 'pino', 'fastify', 'zod', 'modbus-serial'], 'application imports only domain and application'),
   layer(['src/tui/**'], ['**/domain/**', '**/application/**', '**/infrastructure/**'], 'tui imports admin-contract only'),
   layer(['src/admin-contract/**'], ['**/domain/**', '**/application/**', '**/infrastructure/**', '**/tui/**'], 'admin-contract imports nothing else'),
+  layer(['src/checker/**'], ['**/domain/**', '**/application/**', '**/infrastructure/**', '**/tui/**', '**/admin-contract/**', '**/service.js'], 'checker imports nothing of the controller'),
   layer(['src/infrastructure/**'], ['**/tui/**', '**/service.js'], 'infrastructure never imports tui'),
 );

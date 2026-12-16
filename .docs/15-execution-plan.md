@@ -59,6 +59,7 @@ relay guard is in 03 §5 and 02 §3.
 | R3   | 0.7.0   | Driver outputs               | none until the flag is on                            | `queue.enabled`                 |
 | RC0  | 0.8.0   | Reconciliation stage 0 (18)  | none: records and checks only, no new config key     | none                            |
 | RC1  | 0.9.0   | Event file (18 §7.6)         | none: off by default, writes one file, never blocks  | `ledger.enabled`                |
+| RC2  | 0.10.0  | Report command (18 §7.7)     | none: a command that reads the event file            | `ledger.timeZone` (optional)    |
 | R4   | n/a     | Commissioning, then booms on | by the owner, per site                               | config only                     |
 
 Order of work: **site checks of §6 now (no code), R0, W, R1, then a gate, then R2,

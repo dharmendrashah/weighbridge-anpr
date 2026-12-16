@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { statusSchema } from '../../src/admin-contract/index.js';
+import { buildDay, parseEvents } from '../../src/checker/visits.js';
 import { adminCall, pulses, startSite, until, type Site } from './helpers.js';
 
 let site: Site;
@@ -185,6 +186,8 @@ describe('the whole service over real sockets', () => {
     );
     expect(lines.every((l) => l.wb === 'WB-IT' && l.v === 1)).toBe(true);
     expect(lines.map((l) => l.seq)).toEqual(lines.map((_, i) => i + 1));
+    const day = buildDay(parseEvents(written()).events);
+    expect(day.visits).toMatchObject([{ plate: '3422', side: 'LEFT', verdict: 'NO_SCANNED_ID' }]);
     const status = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
     expect(status.ledger).toMatchObject({ ok: true, dropped: 0 });
   });

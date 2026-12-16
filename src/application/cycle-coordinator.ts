@@ -622,6 +622,7 @@ export class CycleCoordinator {
     this.lastAbort = null;
     this.d.logger.warn('late_pass_accepted', {
       cycleId: cycle.cycleId,
+      lateOf: memory.cycleId,
       vehicleNumber: memory.number.display,
       side: memory.side,
       ...this.scanFields(report, memory.expected),

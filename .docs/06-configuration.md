@@ -167,6 +167,8 @@ Off unless enabled. Writes selected log events to a JSON-lines file for the chec
 | `ledger.path`     | `/app/data/ledger` | Absolute path inside the container. The `data` volume is mounted at `/app/data`.             |
 | `ledger.maxBytes` | `67108864`         | The file is renamed and a new one started at this size, and at midnight UTC (at least 1024). |
 
+`ledger.timeZone` (default `Asia/Muscat`) is the site day for `wb-controller report`.
+
 ### Cycle timings
 
 Timer start and end points are defined in [03 §3](03-cycle-flow.md).

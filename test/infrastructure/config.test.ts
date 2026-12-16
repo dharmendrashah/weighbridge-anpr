@@ -166,9 +166,11 @@ describe('config', () => {
       enabled: false,
       path: '/app/data/ledger',
       maxBytes: 67_108_864,
+      timeZone: 'Asia/Muscat',
     });
     expect(load((c) => (c.ledger = { enabled: true })).ledger.enabled).toBe(true);
     fails((c) => (c.ledger = { maxBytes: 100 }), 'ledger.maxBytes');
+    fails((c) => (c.ledger = { timeZone: 'Mars/Base' }), 'ledger.timeZone');
     fails((c) => (c.ledger = { path: 'data/ledger' }), 'ledger.path');
     fails((c) => (c.ledger = { enabled: true, colour: 'red' }), 'colour');
   });
