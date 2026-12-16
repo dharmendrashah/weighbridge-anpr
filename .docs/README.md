@@ -27,25 +27,26 @@ lock.
 
 ## Reading order
 
-| #   | File                                                     | What it answers                                                         |
-| --- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 01  | [01-overview-and-scope.md](01-overview-and-scope.md)     | What we build, what we do not, decisions already made                   |
-| 02  | [02-hardware.md](02-hardware.md)                         | Devices, wiring assumptions, directions, protocols                      |
-| 03  | [03-cycle-flow.md](03-cycle-flow.md)                     | Admission rules, every step of a cycle, timeouts, aborts                |
-| 04  | [04-architecture.md](04-architecture.md)                 | Layers, ports and adapters, folder layout, SOLID / KISS / YAGNI mapping |
-| 05  | [05-api-contracts.md](05-api-contracts.md)               | The HTTP contracts with ANPR and the kiosk                              |
-| 06  | [06-configuration.md](06-configuration.md)               | Every `config.json` key, with defaults                                  |
-| 07  | [07-failure-modes.md](07-failure-modes.md)               | What breaks, what the controller does, what the operator sees           |
-| 08  | [08-docker-deployment.md](08-docker-deployment.md)       | Image, compose file, audio devices, logs, shutdown                      |
-| 09  | [09-testing-strategy.md](09-testing-strategy.md)         | Test layers, fakes, the scenario matrix, site commissioning             |
-| 10  | [10-implementation-plan.md](10-implementation-plan.md)   | Phases, exit criteria, definition of done                               |
-| 11  | [11-open-questions.md](11-open-questions.md)             | Assumptions to confirm with the site, ranked                            |
-| 12  | [12-reference-learnings.md](12-reference-learnings.md)   | What we carry over from the Python project, change, or drop             |
-| 13  | [13-operator-tui.md](13-operator-tui.md)                 | The operator terminal UI, its actions, the admin socket API             |
-| 14  | [14-real-world-scenarios.md](14-real-world-scenarios.md) | What happens at the gate, handover and side changes in practice         |
-| 15  | [15-execution-plan.md](15-execution-plan.md)             | Release order R0 to R3, edge cases, rollback                            |
-| 16  | [16-watchman.md](16-watchman.md)                         | Plain-language problem messages, TUI, command, WhatsApp push            |
-| —   | [wb-draw.drawio](wb-draw.drawio)                         | All diagrams, one per page (see below)                                  |
+| #   | File                                                             | What it answers                                                         |
+| --- | ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 01  | [01-overview-and-scope.md](01-overview-and-scope.md)             | What we build, what we do not, decisions already made                   |
+| 02  | [02-hardware.md](02-hardware.md)                                 | Devices, wiring assumptions, directions, protocols                      |
+| 03  | [03-cycle-flow.md](03-cycle-flow.md)                             | Admission rules, every step of a cycle, timeouts, aborts                |
+| 04  | [04-architecture.md](04-architecture.md)                         | Layers, ports and adapters, folder layout, SOLID / KISS / YAGNI mapping |
+| 05  | [05-api-contracts.md](05-api-contracts.md)                       | The HTTP contracts with ANPR and the kiosk                              |
+| 06  | [06-configuration.md](06-configuration.md)                       | Every `config.json` key, with defaults                                  |
+| 07  | [07-failure-modes.md](07-failure-modes.md)                       | What breaks, what the controller does, what the operator sees           |
+| 08  | [08-docker-deployment.md](08-docker-deployment.md)               | Image, compose file, audio devices, logs, shutdown                      |
+| 09  | [09-testing-strategy.md](09-testing-strategy.md)                 | Test layers, fakes, the scenario matrix, site commissioning             |
+| 10  | [10-implementation-plan.md](10-implementation-plan.md)           | Phases, exit criteria, definition of done                               |
+| 11  | [11-open-questions.md](11-open-questions.md)                     | Assumptions to confirm with the site, ranked                            |
+| 12  | [12-reference-learnings.md](12-reference-learnings.md)           | What we carry over from the Python project, change, or drop             |
+| 13  | [13-operator-tui.md](13-operator-tui.md)                         | The operator terminal UI, its actions, the admin socket API             |
+| 14  | [14-real-world-scenarios.md](14-real-world-scenarios.md)         | What happens at the gate, handover and side changes in practice         |
+| 15  | [15-execution-plan.md](15-execution-plan.md)                     | Release order R0 to R3, edge cases, rollback                            |
+| 16  | [16-watchman.md](16-watchman.md)                                 | Plain-language problem messages, TUI, command, WhatsApp push            |
+| 18  | [18-weighment-reconciliation.md](18-weighment-reconciliation.md) | DRAFT: check the scanned plate against the camera plate, owner view     |
+| —   | [wb-draw.drawio](wb-draw.drawio)                                 | All diagrams, one per page (see below)                                  |
 
 ## Diagrams (`wb-draw.drawio`)
 
