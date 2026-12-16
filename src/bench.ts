@@ -145,6 +145,7 @@ async function main(): Promise<void> {
         {
           clips: clipFiles(config.audio.clips),
           playTimeoutMs: config.audio.playTimeoutMs,
+          ...(config.audio.device === undefined ? {} : { device: config.audio.device }),
         },
         logger,
       );

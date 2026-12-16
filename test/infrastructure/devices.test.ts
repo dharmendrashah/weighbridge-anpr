@@ -177,12 +177,18 @@ describe('AplayAudio', () => {
     chmodSync(path, 0o755);
     return path;
   };
-  const make = (command: string, playTimeoutMs = 2000, logger = new RecordingLogger()) =>
+  const make = (
+    command: string,
+    playTimeoutMs = 2000,
+    logger = new RecordingLogger(),
+    device?: string,
+  ) =>
     new AplayAudio(
       {
         clips: { MOVE_FORWARD: 'clip.wav' },
         playTimeoutMs,
         command,
+        ...(device === undefined ? {} : { device }),
       },
       logger,
     );
@@ -194,6 +200,18 @@ describe('AplayAudio', () => {
     expect(readFileSync(log, 'utf8').trim()).toBe('-q clip.wav');
     expect(await audio.play('LEFT', 'MOVE_FORWARD')).toBe('ok');
     expect(readFileSync(log, 'utf8').trim()).toBe('-q clip.wav');
+  });
+
+  it('passes -D <device> when audio.device is set', async () => {
+    const log = join(dir, 'args-d.txt');
+    const audio = make(
+      script('record-d', `echo "$@" > ${log}`),
+      2000,
+      new RecordingLogger(),
+      'plughw:CARD=Audio,DEV=0',
+    );
+    expect(await audio.play('LEFT', 'MOVE_FORWARD')).toBe('ok');
+    expect(readFileSync(log, 'utf8').trim()).toBe('-q -D plughw:CARD=Audio,DEV=0 clip.wav');
   });
 
   it('a failing player and a missing binary are failures, never throws', async () => {

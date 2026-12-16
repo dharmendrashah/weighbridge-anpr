@@ -23,6 +23,8 @@ export interface AplayOptions {
   /** A clip with no file is silent. */
   readonly clips: Readonly<Partial<Record<AudioClip, string>>>;
   readonly playTimeoutMs: number;
+  /** `aplay -D <device>`. Unset: ALSA's default output. */
+  readonly device?: string;
   readonly command?: string;
 }
 
@@ -39,7 +41,7 @@ interface Waiting {
 }
 
 /**
- * `aplay -q <clip>` on ALSA's default output (no `-D`). There is one output, so `side` is only
+ * `aplay -q [-D <device>] <clip>`; with no `audio.device` it is ALSA's default output. There is one output, so `side` is only
  * logged. One clip plays at a time. A clip arriving while a higher-priority one plays is dropped,
  * never queued late; a higher one stops what plays and takes its place; equal ones wait, at most
  * one, the newest. aplay plays the samples unscaled; the card's hardware volume is set on the host.
@@ -97,7 +99,7 @@ export class AplayAudio implements AudioPlayer {
   }
 
   private spawnOnce(side: Side, file: string): { done: Promise<Result>; stop: () => void } {
-    const { command = 'aplay', playTimeoutMs } = this.o;
+    const { command = 'aplay', playTimeoutMs, device } = this.o;
     let stop = (): void => undefined;
     const done = new Promise<Result>((resolve) => {
       let settled = false;
@@ -111,7 +113,8 @@ export class AplayAudio implements AudioPlayer {
         if (result === 'failed') this.logger.warn('audio_failed', { side, ...fields });
         resolve(result);
       };
-      const child = spawn(command, ['-q', file], { stdio: ['ignore', 'ignore', 'pipe'] });
+      const args = device === undefined ? ['-q', file] : ['-q', '-D', device, file];
+      const child = spawn(command, args, { stdio: ['ignore', 'ignore', 'pipe'] });
       let stderr = '';
       child.stderr.on('data', (chunk: Buffer) => {
         if (stderr.length < STDERR_CAP) stderr += chunk.toString();

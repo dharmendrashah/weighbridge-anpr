@@ -123,6 +123,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
         {
           clips: clipFiles(config.audio.clips),
           playTimeoutMs: config.audio.playTimeoutMs,
+          ...(config.audio.device === undefined ? {} : { device: config.audio.device }),
         },
         logger,
       )

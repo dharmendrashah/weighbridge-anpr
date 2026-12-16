@@ -52,6 +52,8 @@ const ledSchema = z.strictObject({
 const audioSchema = z.strictObject({
   enabled: z.boolean().default(true),
   playTimeoutMs: posInt.default(10_000),
+  /** An ALSA device for `aplay -D`, such as `plughw:CARD=Audio,DEV=0`. Unset means ALSA's default. */
+  device: z.string().min(1).optional(),
   clips: z
     .strictObject({
       /** The test clip, and the GO clip while `queue.enabled` is false. */
