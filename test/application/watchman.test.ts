@@ -39,16 +39,14 @@ describe('watchman: messages', () => {
       for (const base of contexts) {
         for (const ignored of [false, true]) {
           const w = wordsFor(kind, { ...base, ignored, minutes: 15, hours: 3 });
+          expect(w.where).toMatch(/^[A-Z0-9 ()]+$/);
           for (const text of [w.what, w.means, w.todo, w.fixed]) {
             expect(text.length).toBeGreaterThan(0);
-            const sentences = text.split(/(?<=[.?!])\s+/);
-            expect(sentences.length).toBeLessThanOrEqual(3);
-            for (const sentence of sentences) {
-              expect(sentence.split(/\s+/).length).toBeLessThanOrEqual(14);
-            }
-            expect(text).not.toMatch(
-              /\b(ADAM|DI\d|TCP|telnet|sensor_|timeout|relay|HTTP|S[123])\b/,
-            );
+            expect(text.split(/\s+/).length).toBeLessThanOrEqual(40);
+            expect(text).not.toMatch(/\b(TCP|telnet|sensor_|timeout|relay|HTTP|DI\d)\b/);
+          }
+          for (const text of [w.what, w.means]) {
+            expect(text.split(/(?<=[.?!])\s+/).length).toBeLessThanOrEqual(3);
           }
         }
       }
@@ -87,9 +85,12 @@ describe('watchman: devices', () => {
     const problems = w.problems();
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({ kind: 'led', side: 'RIGHT', level: 'check' });
-    expect(problems[0]?.header).toBe('WB-TEST · RIGHT · CHECK');
+    expect(problems[0]?.header).toBe('WB-TEST · RIGHT · LED SIGN');
+    expect(problems[0]?.where).toBe('LED SIGN');
     expect(h.sent).toHaveLength(1);
-    expect(h.sent[0]).toContain('right sign');
+    expect(h.sent[0]).toMatch(
+      /^CHECK: WB-TEST · RIGHT · LED SIGN \| WHAT: .*right sign \(10\.0\.0\.27\).* \| WHY: .* \| HOW: 1\) /,
+    );
     expect(h.logger.find('watchman_raised')).toBeDefined();
   });
 
@@ -103,7 +104,7 @@ describe('watchman: devices', () => {
     expect(w.problems()).toHaveLength(1);
     await run(h, w, 60, () => ok(h, 'audio.LEFT'));
     expect(w.problems()).toEqual([]);
-    expect(h.sent.at(-1)).toContain('fixed');
+    expect(h.sent.at(-1)).toMatch(/^FIXED: WB-TEST · LEFT · SPEAKER \| /);
     expect(h.logger.find('watchman_cleared')).toBeDefined();
   });
 
@@ -115,7 +116,7 @@ describe('watchman: devices', () => {
     expect(h.sent).toHaveLength(1);
     await run(h, w, 1800, f);
     expect(h.sent).toHaveLength(2);
-    expect(h.sent[1]).toMatch(/^Still not fixed/);
+    expect(h.sent[1]).toMatch(/^STILL OPEN 30 min\. STOP: WB-TEST · BOTH · KIOSK \| WHAT: /);
   });
 
   it('a kiosk problem stops trucks, a boom problem too', async () => {
@@ -343,5 +344,43 @@ describe('watchman: run loop', () => {
     expect(h.logger.find('watchman_error')).toBeDefined();
     stop.abort();
     await h.clock.settle(done);
+  });
+});
+
+describe('watchman: where, what, why, how', () => {
+  it('names the truck that came while the sign was failing', async () => {
+    const h = createHarness();
+    const w = h.watchman();
+    fail(h, 'led.LEFT');
+    await run(h, w, 40, () => fail(h, 'led.LEFT'));
+    h.metrics.admission('accepted', { plate: '4132', side: 'RIGHT' });
+    await run(h, w, 120, () => fail(h, 'led.LEFT'));
+    const text = w.problems()[0]?.message ?? '';
+    expect(text).toMatch(
+      /WHY: Truck 4132 \(RIGHT\) came \d+ min ago, but we could not show it on the left sign\./,
+    );
+    expect(text).toContain('wb-controller bench led left TEST');
+  });
+
+  it('does not blame a truck that came before the sign failed', async () => {
+    const h = createHarness();
+    const w = h.watchman();
+    h.metrics.admission('accepted', { plate: '4132', side: 'RIGHT' });
+    h.clock.now += sec(600);
+    fail(h, 'led.RIGHT');
+    await run(h, w, 120, () => fail(h, 'led.RIGHT'));
+    expect(w.problems()[0]?.means).toBe('Drivers cannot read the words on this sign.');
+  });
+
+  it('says which sensor, which input and which side', async () => {
+    const h = createHarness();
+    const w = h.watchman();
+    const kinds = ['end_stuck'];
+    h.sensors.snapshot = { middle: 'low', ends: ['high', 'low'] };
+    await run(h, w, 960);
+    const p = w.problems().find((x) => kinds.includes(x.kind));
+    expect(p?.header).toBe('WB-TEST · LEFT · POSITION SENSOR S1');
+    expect(p?.what).toContain('S1 (ADAM input 2)');
+    expect(p?.message).toMatch(/^CHECK: .* \| WHAT: .* \| WHY: .* \| HOW: 1\) /);
   });
 });

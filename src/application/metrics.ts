@@ -1,4 +1,5 @@
 import { PHASES, type Phase } from '../domain/cycle.js';
+import type { Side } from '../domain/side.js';
 import type { Clock } from './ports/clock.js';
 import type { AdmissionResult, CycleObserver, CycleRecord } from './ports/cycle-observer.js';
 
@@ -79,6 +80,7 @@ export class Metrics implements CycleObserver {
   private readonly devices = new Map<DeviceKey, MutableDevice>();
   private lastAbortRecord: CycleRecord | null = null;
   private lastVehicleMs: number | null = null;
+  private lastArrivalRecord: { plate: string; side: Side; atMs: number } | null = null;
   private padRefusals: { sinceMs: number; lastMs: number } | null = null;
 
   constructor(private readonly clock: Clock) {}
@@ -89,10 +91,11 @@ export class Metrics implements CycleObserver {
     if (record.outcome === 'aborted') this.lastAbortRecord = record;
   }
 
-  admission(result: AdmissionResult): void {
+  admission(result: AdmissionResult, vehicle?: { plate: string; side: Side }): void {
     this.admissionCounts[result] = (this.admissionCounts[result] ?? 0) + 1;
     const now = this.clock.monotonicMs();
     this.lastVehicleMs = now;
+    if (vehicle !== undefined) this.lastArrivalRecord = { ...vehicle, atMs: now };
     if (result === 'pad_occupied') {
       const p = this.padRefusals;
       this.padRefusals =
@@ -112,6 +115,11 @@ export class Metrics implements CycleObserver {
   /** The last ANPR request or truck on the middle sensor, or null since the controller started. */
   lastVehicleAtMs(): number | null {
     return this.lastVehicleMs;
+  }
+
+  /** The last truck the ANPR sent, with when it came. */
+  lastArrival(): { plate: string; side: Side; atMs: number } | null {
+    return this.lastArrivalRecord;
   }
 
   /** How long trucks have been refused because a sensor reads occupied, while it still goes on. */

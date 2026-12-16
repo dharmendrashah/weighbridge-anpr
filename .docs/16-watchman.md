@@ -63,26 +63,46 @@ down (see §6), a sign that is on but shows nothing, a camera that is blurry.
 
 ## 5. The message book
 
-Every message has three lines: **what is wrong**, **what it means**, **what to do**.
-Header: `<weighbridge> · <side> · STOP or CHECK`. At most three sentences, each at
-most 14 words, no jargon words (HTTP, TCP, relay, Modbus, telnet, timeout, error
-codes). A test enforces this on every message. "Eye" means a sensor, the label is in
-the header (`S1`, `S2`, `S3`). The technical `details` line sits below and is for the
-engineer.
+Every message follows one order: **where → what → why → how**.
 
-| ID  | Kind                | What is wrong                                                                 | What it means                                                    | What to do                                                                          |
-| --- | ------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| M1  | `led`               | The {side} sign cannot be reached.                                            | Drivers cannot read the words.                                   | Please check the sign is switched on and its cable is plugged in.                   |
-| M2  | `speaker`           | The {side} speaker is not working.                                            | Drivers cannot hear the voice.                                   | Please check the speaker is on and its cable is plugged in.                         |
-| M3  | `kiosk`             | The kiosk computer is not answering.                                          | We cannot tell it which truck is here. Nobody can be weighed.    | Please check the kiosk computer is on and its program is open.                      |
-| M4  | `adam`              | The gate box (ADAM) is not answering.                                         | We cannot lift the booms or see trucks on the bridge.            | Please check the box has power and its network cable is plugged in.                 |
-| M5  | `boom`              | The {side} boom did not move when we asked.                                   | A truck may be stuck behind the bar.                             | Please go to the {side} boom and lift it by hand. Then call the engineer.           |
-| M6  | `end_stuck`         | The {side} end eye keeps saying "someone is here".                            | Nobody may be there. Trucks on that side must wait.              | Please look at the bridge. If it is empty, clean the eye or call the engineer.      |
-| M6b | `end_stuck`, masked | We are ignoring the {side} end eye. It said "someone is here" for 15 minutes. | If a truck really stands there, we cannot see it.                | Keep the booms down. Please look at the bridge and ask the engineer to fix the eye. |
-| M7  | `middle_stuck`      | The middle eye keeps saying "a truck is on the bridge".                       | No new truck can come in.                                        | Please look at the bridge. If it is empty, call the engineer.                       |
-| M8  | `middle_dead`       | Three trucks in a row did not stop on the middle eye.                         | The middle eye may be broken, or trucks stop in the wrong place. | Please watch the next truck. Call the engineer if it happens again.                 |
-| M9  | `turned_away`       | Trucks are told to wait, but nothing is on the bridge.                        | An eye may be stuck. Trucks are being turned away.               | Please look at the bridge. Call the engineer if it is empty.                        |
-| M10 | `no_vehicle`        | No truck has come for 3 hours.                                                | Nobody may be coming. Or the camera and the eyes are asleep.     | Please look at the road. Check the camera is on.                                    |
+```
+STOP: WB02 · BOTH · KIOSK | WHAT: … | WHY: … | HOW: 1) … 2) … 3) …
+```
+
+- **Where** is `<weighbridge> · <side> · <part>`. The part is one of `LED SIGN`,
+  `SPEAKER`, `KIOSK`, `ADAM GATE BOX`, `BOOM`, `POSITION SENSOR S1/S2/S3`,
+  `POSITION SENSORS` or `ANPR CAMERA`. A problem that is not on one side says `BOTH`.
+  `STOP` or `CHECK` opens the line.
+- **What** names the exact thing: the address of the sign, the kiosk or the gate box,
+  or the sensor and its gate-box input (`S1 (ADAM input 2)`). The addresses come from
+  `config.json`.
+- **Why** says who was hurt. If a truck came while the part was failing, it names it:
+  `Truck 4132 (RIGHT) came 3 min ago, but we could not show it on the left sign.` A truck
+  that came before the failure started is never named.
+- **How** is numbered steps and, where one exists, the command to test it
+  (`wb-controller bench led left TEST`, `wb-controller bench audio left kiosk`).
+
+A reminder starts `STILL OPEN 30 min.`, a recovery is `FIXED: WB02 · LEFT · LED SIGN | …`.
+What and why are at most three sentences. Plain words, no `HTTP`, `TCP`, `relay`,
+`telnet`, `timeout` or error codes (the part names, addresses and commands above are
+the only technical words). A test enforces this on every message. "Eye" means a
+position sensor. The technical `details` line stays in the log and the TUI for the engineer.
+
+The table gives the base words. `{truck}` is added to _Why_ when a truck was hurt.
+
+| ID  | Kind                | Where                   | What is wrong                                                        | Why                                                       | How                                                                                  |
+| --- | ------------------- | ----------------------- | -------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| M1  | `led`               | `LED SIGN`              | The {side} sign ({address}) is not answering.                        | {truck} we could not show it. / Drivers cannot read it.   | Check power, check the network cable, test with `bench led`.                         |
+| M2  | `speaker`           | `SPEAKER`               | The {side} speaker did not play.                                     | {truck} we could not say it. / Drivers cannot hear it.    | Check it is on and the USB cable is in, turn the volume up, test with `bench audio`. |
+| M3  | `kiosk`             | `KIOSK`                 | The kiosk computer ({address}) is not answering.                     | Nobody can be weighed.                                    | Check it is on, check its program is open, else call the engineer.                   |
+| M4  | `adam`              | `ADAM GATE BOX`         | The gate box ({address}) is not answering.                           | We cannot read the sensors. No truck can come in.         | Check power, check the network cable, else call the engineer.                        |
+| M5  | `boom`              | `BOOM`                  | The {side} boom did not move when we asked.                          | A truck may be stuck behind the bar.                      | Go to the {side} boom and lift it by hand. Call the engineer.                        |
+| M6  | `end_stuck`         | `POSITION SENSOR S1/S3` | S1 (ADAM input 2) has said "truck here" for 15 minutes.              | Nobody may be there. Trucks on that side must wait.       | Look at the end, clean the sensor and check its wire, else call the engineer.        |
+| M6b | `end_stuck`, masked | `POSITION SENSOR S1/S3` | S1 (ADAM input 2) said "truck here" for 15 minutes, so we ignore it. | A truck at that end would not be seen.                    | Look at the end, clean the sensor and check its wire, keep the booms down.           |
+| M7  | `middle_stuck`      | `POSITION SENSOR S2`    | S2 (ADAM input 1) has said "truck on the bridge" for 15 minutes.     | No new truck can come in.                                 | Look at the bridge, clean the middle eye and check its wire, else call the engineer. |
+| M8  | `middle_dead`       | `POSITION SENSOR S2`    | Three trucks in a row did not stop on the middle eye.                | The eye may be broken, or trucks stop in the wrong place. | Watch the next truck, check the eye, call the engineer if it happens again.          |
+| M9  | `turned_away`       | `POSITION SENSORS`      | Trucks are told "bridge busy", but the bridge may be empty.          | {truck} it was turned away. An eye may be stuck.          | Look at the bridge, open `wb-controller tui` to see which of S1, S2, S3 stays HIGH.  |
+| M10 | `no_vehicle`        | `ANPR CAMERA`           | No truck has come for 3 hours.                                       | Nobody may be coming. Or the camera is asleep.            | Look at the road, check the camera is on and sending plates.                         |
 
 M6b is the plain version of the guard story: the guard's eye is stuck and says
 "someone is there" when nobody is. After 15 minutes we are told to ignore it. If a

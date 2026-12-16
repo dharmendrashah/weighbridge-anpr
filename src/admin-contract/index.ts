@@ -34,6 +34,7 @@ const watchedProblem = z.object({
   level: z.enum(['stop', 'check']),
   sinceMs: z.number(),
   header: z.string(),
+  where: z.string().default(''),
   what: z.string(),
   means: z.string(),
   todo: z.string(),

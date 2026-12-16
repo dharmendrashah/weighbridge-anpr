@@ -19,7 +19,11 @@ export type AdmissionResult = 'accepted' | 'idempotent' | RejectReason;
 /** Narrow view of Metrics, so the coordinator never depends on it. */
 export interface CycleObserver {
   cycleFinished(record: CycleRecord): void;
-  admission(result: AdmissionResult): void;
+  /** `vehicle` is the truck the result is about, so the watchman can name who was affected. */
+  admission(
+    result: AdmissionResult,
+    vehicle?: { readonly plate: string; readonly side: Side },
+  ): void;
 }
 
 export const noopObserver: CycleObserver = {

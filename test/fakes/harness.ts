@@ -124,6 +124,12 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
         reminderEveryS: 1800,
         ...over,
       },
+      places: {
+        adam: '10.0.0.22',
+        led: { LEFT: '10.0.0.20', RIGHT: '10.0.0.27' },
+        kiosk: '10.0.0.30:5555',
+        inputs: { S1: 2, S2: 1, S3: 0 },
+      },
       ...(withNotifier ? { notifier } : {}),
     });
 

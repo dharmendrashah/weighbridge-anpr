@@ -31,11 +31,21 @@ export interface WatchedProblem {
   readonly level: ProblemLevel;
   readonly sinceMs: number;
   readonly header: string;
+  readonly where: string;
   readonly what: string;
   readonly means: string;
   readonly todo: string;
   readonly message: string;
   readonly details: string;
+}
+
+/** Where each part is, so a message can say exactly what to check. All optional. */
+export interface Places {
+  readonly adam?: string;
+  readonly led?: Readonly<Partial<Record<Side, string>>>;
+  readonly kiosk?: string;
+  /** The gate-box input each sensor is wired to, for example `{ S1: 2, S2: 1, S3: 0 }`. */
+  readonly inputs?: Readonly<Record<string, number>>;
 }
 
 interface Candidate {
@@ -59,6 +69,11 @@ const MAX_PUSH_PER_HOUR = 20;
 const HOUR_MS = 3_600_000;
 /** The camera retries every 2 s, so a refusal this recent means trucks are still being turned away. */
 const REFUSALS_ONGOING_MS = 120_000;
+
+const openFor = (ms: number): string => {
+  const min = Math.round(ms / 60_000);
+  return min < 120 ? `${String(min)} min` : `${String(Math.round(min / 60))} h`;
+};
 
 const idOf = (kind: ProblemKind, side: Side | null): string => `${kind}:${side ?? 'gate'}`;
 
@@ -87,6 +102,7 @@ export class Watchman {
       weighbridgeId: string;
       config: WatchmanConfig;
       notifier?: Notifier;
+      places?: Places;
     },
   ) {
     this.startedAtMs = d.clock.monotonicMs();
@@ -123,10 +139,10 @@ export class Watchman {
   }
 
   private render(o: Open, now: number): WatchedProblem {
-    const { kind, side, ctx, details } = o.candidate;
+    const { kind, side, details } = o.candidate;
     const level = LEVEL_OF[kind];
-    const words = wordsFor(kind, ctx);
-    const header = headerOf(this.d.weighbridgeId, side, level);
+    const words = wordsFor(kind, this.withFacts(o, now));
+    const header = headerOf(this.d.weighbridgeId, side, words.where);
     return {
       id: idOf(kind, side),
       kind,
@@ -134,12 +150,64 @@ export class Watchman {
       level,
       sinceMs: now - o.raisedAtMs,
       header,
+      where: words.where,
       what: words.what,
       means: words.means,
       todo: words.todo,
-      message: oneLine(header, words),
+      message: oneLine(level, header, words),
       details,
     };
+  }
+
+  /** Adds the address, the sensor input and the truck that was hurt, when we know them. */
+  private withFacts(o: Open, now: number): WordsContext {
+    const { kind, side, ctx } = o.candidate;
+    const places = this.d.places;
+    const sensor =
+      ctx.sensor ?? (kind === 'middle_stuck' || kind === 'middle_dead' ? 'S2' : undefined);
+    const input = sensor === undefined ? undefined : places?.inputs?.[sensor];
+    const address =
+      kind === 'adam'
+        ? places?.adam
+        : kind === 'kiosk'
+          ? places?.kiosk
+          : kind === 'led' && side !== null
+            ? places?.led?.[side]
+            : undefined;
+    const failingSince = this.failingSinceMs(kind, side);
+    const arrival = this.d.metrics.lastArrival();
+    const hurtSince = failingSince ?? o.raisedAtMs;
+    const hurts = ['led', 'speaker', 'kiosk', 'adam', 'boom', 'middle_stuck', 'turned_away'];
+    const truck =
+      arrival !== null && hurts.includes(kind) && arrival.atMs >= hurtSince
+        ? { plate: arrival.plate, side: arrival.side, agoMs: now - arrival.atMs }
+        : undefined;
+    return {
+      ...ctx,
+      ...(sensor === undefined ? {} : { sensor }),
+      ...(input === undefined ? {} : { input }),
+      ...(address === undefined ? {} : { address }),
+      ...(truck === undefined ? {} : { truck }),
+      minutes: ctx.minutes ?? Math.round(this.d.config.sensorStuckS / 60),
+    };
+  }
+
+  private failingSinceMs(kind: ProblemKind, side: Side | null): number | null {
+    const key =
+      kind === 'adam'
+        ? 'adam.read'
+        : kind === 'kiosk'
+          ? 'kiosk'
+          : side === null
+            ? null
+            : kind === 'led'
+              ? (`led.${side}` as const)
+              : kind === 'speaker'
+                ? (`audio.${side}` as const)
+                : kind === 'boom'
+                  ? (`boom.${side}` as const)
+                  : null;
+    return key === null ? null : (this.d.metrics.deviceStats(key)?.failingSinceMs ?? null);
   }
 
   tick(): void {
@@ -199,7 +267,7 @@ export class Watchman {
       add({
         kind: 'end_stuck',
         side,
-        ctx: { side, ignored: true, minutes },
+        ctx: { side, ignored: true, minutes, sensor },
         details: `${sensor} ignored: high with no truck, quarantined`,
       });
       sensorProblem = true;
@@ -210,7 +278,7 @@ export class Watchman {
       add({
         kind: 'end_stuck',
         side,
-        ctx: { side, minutes },
+        ctx: { side, minutes, sensor: s.sensor },
         details: `${s.sensor} high for ${String(s.highForS)} s with no truck`,
       });
       sensorProblem = true;
@@ -308,10 +376,13 @@ export class Watchman {
       if (now - since < config.clearAfterS * 1000) continue;
       this.open.delete(id);
       this.clearing.delete(id);
-      const { kind, side, ctx } = entry.candidate;
-      const words = wordsFor(kind, ctx);
+      const { kind, side } = entry.candidate;
+      const words = wordsFor(kind, this.withFacts(entry, now));
       this.d.logger.info('watchman_cleared', { id, fixed: words.fixed });
-      this.push(`${this.d.weighbridgeId} · ${side ?? 'GATE'}: fixed. ${words.fixed}`, now);
+      this.push(
+        `FIXED: ${headerOf(this.d.weighbridgeId, side, words.where)} | ${words.fixed}`,
+        now,
+      );
     }
     for (const entry of this.open.values()) {
       if (this.isHidden(entry.candidate.kind)) continue;
@@ -323,7 +394,7 @@ export class Watchman {
         forS: Math.round(p.sinceMs / 1000),
         message: p.message,
       });
-      this.push(`Still not fixed. ${p.message}`, now);
+      this.push(`STILL OPEN ${openFor(p.sinceMs)}. ${p.message}`, now);
     }
   }
 

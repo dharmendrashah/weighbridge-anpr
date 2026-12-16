@@ -22,7 +22,7 @@ import type { AudioPlayer } from './application/ports/audio-player.js';
 import type { Clock } from './application/ports/clock.js';
 import type { LedDisplay } from './application/ports/led-display.js';
 import { StatusService } from './application/status-service.js';
-import { Watchman } from './application/watchman.js';
+import { Watchman, type Places } from './application/watchman.js';
 import type { Side } from './domain/side.js';
 import { createAdminServer, listenOnSocket } from './infrastructure/admin/admin-server.js';
 import { AdamBarrier } from './infrastructure/adam/adam-barrier.js';
@@ -194,6 +194,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
           ),
         weighbridgeId: config.weighbridgeId,
         config: config.watchman,
+        places: placesOf(config),
         ...(config.watchman.whatsapp === null
           ? {}
           : { notifier: new WhatsAppNotifier(config.watchman.whatsapp, logger) }),
@@ -368,3 +369,22 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
 }
 
 export type Service = ReturnType<typeof createService>;
+
+/** Where each part is, for the watchman's messages. */
+function placesOf(config: AppConfig): Places {
+  const { left, right } = config.led;
+  const [s1, s3] = config.sensors.ends;
+  return {
+    adam: config.adam.host,
+    led: {
+      ...(left === undefined ? {} : { LEFT: left.host }),
+      ...(right === undefined ? {} : { RIGHT: right.host }),
+    },
+    kiosk: new URL(config.kiosk.url).host,
+    inputs: {
+      S2: config.sensors.middle,
+      ...(s1 === undefined ? {} : { S1: s1 }),
+      ...(s3 === undefined ? {} : { S3: s3 }),
+    },
+  };
+}

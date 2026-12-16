@@ -175,7 +175,7 @@ export class CycleCoordinator {
       case 'shutting_down':
         return { status: 'shutting_down' };
       case 'idempotent': {
-        this.observer.admission('idempotent');
+        this.observer.admission('idempotent', { plate: number.display, side });
         return { status: 'accepted', cycleId: this.mustActive().cycleId };
       }
       case 'reject':
@@ -199,7 +199,7 @@ export class CycleCoordinator {
     }
     cycle.phases.admission = clock.monotonicMs() - now;
     this.lastAbort = null;
-    this.observer.admission('accepted');
+    this.observer.admission('accepted', { plate: number.display, side });
     this.d.logger.info('cycle_started', {
       cycleId: cycle.cycleId,
       vehicleNumber: number.display,
@@ -232,7 +232,7 @@ export class CycleCoordinator {
         this.d.logger.info('side_conflict', { vehicleNumber: number.display, side });
         return this.refuse(number, side, 'side_mismatch');
       }
-      this.observer.admission('idempotent');
+      this.observer.admission('idempotent', { plate: number.display, side });
       return { status: 'accepted', cycleId: active.cycleId };
     }
 
@@ -298,7 +298,7 @@ export class CycleCoordinator {
     cycle.awaitingFreshRise = check.middleHigh;
     cycle.phases.admission = clock.monotonicMs() - now;
     this.lastAbort = null;
-    this.observer.admission('accepted');
+    this.observer.admission('accepted', { plate: number.display, side });
     this.d.logger.info('cycle_started', {
       cycleId: cycle.cycleId,
       vehicleNumber: number.display,
@@ -439,7 +439,7 @@ export class CycleCoordinator {
     reason: RejectReason,
     snapshot: SensorSnapshot | null = null,
   ): void {
-    this.observer.admission(reason);
+    this.observer.admission(reason, { plate: number.display, side });
     const now = this.d.clock.monotonicMs();
     const key = `${number.key}|${reason}`;
     const last = this.rejectLog.get(key);
