@@ -1,4 +1,6 @@
+import { firstWins, NO_RECORD, type AnprRecord } from '../domain/anpr-record.js';
 import { Cycle, type CycleOutcome, type RejectReason } from '../domain/cycle.js';
+import { plateAgreement, scanCheck } from '../domain/scan-check.js';
 import type { Side } from '../domain/side.js';
 import { StableCondition } from '../domain/stable-condition.js';
 import { normaliseVehicleKey, type VehicleNumber } from '../domain/vehicle-number.js';
@@ -92,6 +94,7 @@ interface LateAbort {
   readonly number: VehicleNumber;
   readonly side: Side;
   readonly atMs: number;
+  readonly expected: AnprRecord;
 }
 
 const LATE_PASS_REASONS = new Set(['kiosk_unreachable', 'weighment_failed', 'weighment_timeout']);
@@ -131,8 +134,12 @@ export class CycleCoordinator {
 
   // ---- admission ------------------------------------------------------
 
-  async submitVehicle(number: VehicleNumber, side: Side): Promise<SubmitResult> {
-    const result = await this.decideVehicle(number, side);
+  async submitVehicle(
+    number: VehicleNumber,
+    side: Side,
+    record: AnprRecord = NO_RECORD,
+  ): Promise<SubmitResult> {
+    const result = await this.decideVehicle(number, side, record);
     if (result.status !== 'shutting_down') {
       this.d.arrivals?.seen(
         number.key,
@@ -143,13 +150,21 @@ export class CycleCoordinator {
     return result;
   }
 
-  private decideVehicle(number: VehicleNumber, side: Side): Promise<SubmitResult> {
+  private decideVehicle(
+    number: VehicleNumber,
+    side: Side,
+    record: AnprRecord,
+  ): Promise<SubmitResult> {
     return this.queue === null
-      ? this.decideClassic(number, side)
-      : this.decideQueued(this.queue, number, side);
+      ? this.decideClassic(number, side, record)
+      : this.decideQueued(this.queue, number, side, record);
   }
 
-  private async decideClassic(number: VehicleNumber, side: Side): Promise<SubmitResult> {
+  private async decideClassic(
+    number: VehicleNumber,
+    side: Side,
+    record: AnprRecord,
+  ): Promise<SubmitResult> {
     const { clock, config } = this.d;
     const now = clock.monotonicMs();
     const isPlaceholder = config.placeholderKeys.includes(number.key);
@@ -176,7 +191,9 @@ export class CycleCoordinator {
         return { status: 'shutting_down' };
       case 'idempotent': {
         this.observer.admission('idempotent', { plate: number.display, side });
-        return { status: 'accepted', cycleId: this.mustActive().cycleId };
+        const active = this.mustActive();
+        this.keepRecord(active, record);
+        return { status: 'accepted', cycleId: active.cycleId };
       }
       case 'reject':
         this.noteRejection(number, side, decision.reason);
@@ -185,7 +202,7 @@ export class CycleCoordinator {
         break;
     }
 
-    const cycle = new Cycle(number, side, 'full', now);
+    const cycle = new Cycle(number, side, 'full', now, record);
     this.active = cycle;
     const padReason = await this.checkPad();
     if (padReason !== null) {
@@ -204,6 +221,7 @@ export class CycleCoordinator {
       cycleId: cycle.cycleId,
       vehicleNumber: number.display,
       side,
+      ...this.recordFields(cycle),
     });
     this.start(cycle);
     return { status: 'accepted', cycleId: cycle.cycleId };
@@ -220,6 +238,7 @@ export class CycleCoordinator {
     q: QueueState,
     number: VehicleNumber,
     side: Side,
+    record: AnprRecord,
   ): Promise<SubmitResult> {
     if (this.shuttingDown) return { status: 'shutting_down' };
     const now = this.d.clock.monotonicMs();
@@ -233,11 +252,12 @@ export class CycleCoordinator {
         return this.refuse(number, side, 'side_mismatch');
       }
       this.observer.admission('idempotent', { plate: number.display, side });
+      this.keepRecord(active, record);
       return { status: 'accepted', cycleId: active.cycleId };
     }
 
     const listKey = isPlaceholder ? `${number.key}|${side}` : number.key;
-    const touched = q.waiting.touch(listKey, number, side, now);
+    const touched = q.waiting.touch(listKey, number, side, now, record);
     if (touched.kind === 'full') return this.refuse(number, side, 'queue_full');
     if (touched.kind === 'blocked') return this.refuse(number, side, 'skipped');
     if (touched.sideConflict) {
@@ -282,7 +302,7 @@ export class CycleCoordinator {
     const { clock } = this.d;
     const { number, side } = entry;
     const now = clock.monotonicMs();
-    const cycle = new Cycle(number, side, 'full', now);
+    const cycle = new Cycle(number, side, 'full', now, entry.record);
     this.active = cycle;
     const check = await this.checkGate(side, how);
     const stop = this.shuttingDown ? 'shutting_down' : this.held && !how.call ? 'held' : null;
@@ -303,6 +323,7 @@ export class CycleCoordinator {
       cycleId: cycle.cycleId,
       vehicleNumber: number.display,
       side,
+      ...this.recordFields(cycle),
       ...(how.call && { calledByOperator: true }),
       ...(check.middleHigh && { middleWasHigh: true }),
     });
@@ -526,6 +547,7 @@ export class CycleCoordinator {
         number: cycle.number,
         side: cycle.side,
         atMs: now,
+        expected: cycle.expected,
       };
     }
 
@@ -552,32 +574,39 @@ export class CycleCoordinator {
   async reportWeighment(report: WeighmentReport): Promise<CallbackResult> {
     if (this.shuttingDown) return 'shutting_down';
     const cycle = this.active;
-    if (cycle !== null) {
-      if (cycle.kind !== 'full' || !cycle.pushStarted) return 'unmatched';
-      const matches =
-        report.cycleId != null
-          ? report.cycleId === cycle.cycleId
-          : report.key === null
-            ? report.kind === 'failed'
-            : report.key === cycle.number.key;
-      if (!matches || !cycle.weighment.resolve({ kind: report.kind })) return 'unmatched';
-      this.d.logger.info('weighment_reported', {
-        cycleId: cycle.cycleId,
-        outcome: report.kind,
-        ...report.details,
-      });
-      return 'matched';
+    if (cycle === null) return this.tryLatePass(report);
+    if (cycle.kind !== 'full') return this.refused('exit_only_cycle', report);
+    if (!cycle.pushStarted) return this.refused('push_not_started', report);
+    if (report.cycleId != null) {
+      if (report.cycleId !== cycle.cycleId) return this.refused('cycle_id_differs', report);
+    } else if (report.key === null ? report.kind !== 'failed' : report.key !== cycle.number.key) {
+      return this.refused('plate_differs', report);
     }
-    return this.tryLatePass(report);
+    if (!cycle.weighment.resolve({ kind: report.kind })) {
+      return this.refused('already_resolved', report);
+    }
+    this.d.logger.info('weighment_reported', {
+      cycleId: cycle.cycleId,
+      outcome: report.kind,
+      ...this.scanFields(report, cycle.expected),
+      ...report.details,
+    });
+    this.observer.checked('callback', 'accepted');
+    return 'matched';
   }
 
   private async tryLatePass(report: WeighmentReport): Promise<CallbackResult> {
     const { clock } = this.d;
     const memory = this.lastAbort;
-    if (report.kind !== 'pass' || report.key === null || memory === null) return 'unmatched';
-    const same =
-      report.cycleId != null ? report.cycleId === memory.cycleId : report.key === memory.number.key;
-    if (!same || this.lateRemainingMs(memory) <= 0) return 'unmatched';
+    if (report.kind !== 'pass' || report.key === null || memory === null) {
+      return this.refused('no_active_cycle', report);
+    }
+    if (report.cycleId != null) {
+      if (report.cycleId !== memory.cycleId) return this.refused('cycle_id_differs', report);
+    } else if (report.key !== memory.number.key) {
+      return this.refused('plate_differs', report);
+    }
+    if (this.lateRemainingMs(memory) <= 0) return this.refused('late_window_expired', report);
 
     const cycle = new Cycle(memory.number, memory.side, 'exit_only', clock.monotonicMs());
     this.active = cycle;
@@ -588,17 +617,76 @@ export class CycleCoordinator {
         vehicleNumber: memory.number.display,
         sensors: snapshot,
       });
-      return 'unmatched';
+      return this.refused('late_sensors_refused', report);
     }
     this.lastAbort = null;
     this.d.logger.warn('late_pass_accepted', {
       cycleId: cycle.cycleId,
       vehicleNumber: memory.number.display,
       side: memory.side,
+      ...this.scanFields(report, memory.expected),
       ...report.details,
     });
+    this.observer.checked('callback', 'late_pass');
     this.start(cycle);
     return 'late_pass';
+  }
+
+  /** A callback we did not act on. The kiosk will not retry, so the cause is worth a log line. */
+  private refused(why: string, report: WeighmentReport): CallbackResult {
+    this.d.logger.warn('weighment_refused', {
+      why,
+      outcome: report.kind,
+      cycleId: report.cycleId ?? null,
+      activeCycleId: this.active?.cycleId ?? null,
+      state: this.active?.state ?? null,
+      ...report.details,
+    });
+    this.observer.checked('callback', `refused.${why}`);
+    return 'unmatched';
+  }
+
+  /** Compares the id the kiosk weighed with the one ANPR expected. Reports only; nothing is held. */
+  private scanFields(report: WeighmentReport, expected: AnprRecord): LogFields {
+    if (report.kind !== 'pass') return {};
+    const scan = scanCheck(expected.backendId, report.details?.backendId);
+    this.observer.checked('scan', scan);
+    return {
+      scan,
+      expectedBackendId: expected.backendId,
+      expectedVehicleNumber: expected.vehicleNumber,
+    };
+  }
+
+  // ---- ANPR record ------------------------------------------------------
+
+  /** Logs and counts how the camera plate agrees with the backend's full number. */
+  private recordFields(cycle: Cycle): LogFields {
+    const { backendId, vehicleNumber } = cycle.expected;
+    const plateCheck =
+      vehicleNumber === null ? 'none' : (plateAgreement(cycle.number.key, vehicleNumber) ?? 'none');
+    this.observer.checked('plate', plateCheck);
+    return { expectedBackendId: backendId, expectedVehicleNumber: vehicleNumber, plateCheck };
+  }
+
+  /** A repeat for the active plate. The first id and number stay; a different one is logged. */
+  private keepRecord(cycle: Cycle, later: AnprRecord): void {
+    const kept = cycle.expected;
+    const differs = (a: string | null, b: string | null): boolean =>
+      a !== null && b !== null && a !== b;
+    if (
+      differs(kept.backendId, later.backendId) ||
+      differs(kept.vehicleNumber, later.vehicleNumber)
+    ) {
+      this.d.logger.warn('anpr_record_changed', {
+        cycleId: cycle.cycleId,
+        kept: kept.backendId,
+        ignored: later.backendId,
+        keptVehicleNumber: kept.vehicleNumber,
+        ignoredVehicleNumber: later.vehicleNumber,
+      });
+    }
+    cycle.expected = firstWins(kept, later);
   }
 
   private lateRemainingMs(memory: LateAbort): number {

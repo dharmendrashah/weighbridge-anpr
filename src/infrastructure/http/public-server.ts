@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { CycleCoordinator } from '../../application/cycle-coordinator.js';
 import type { Logger } from '../../application/ports/logger.js';
+import { readBackendId, readBackendNumber } from '../../domain/anpr-record.js';
 import { createVehicleNumber, normaliseVehicleKey } from '../../domain/vehicle-number.js';
 import { createJsonApp, invalidRequest } from './json-app.js';
 import { classifyMessage, vehiclePassSchema, vehicleRequestSchema } from './schemas.js';
@@ -91,7 +92,11 @@ export function createPublicServer(d: PublicServerDeps): FastifyInstance {
     const number = createVehicleNumber(body.data.vehicleNumber);
     if (number === null) return invalidRequest(reply);
 
-    const result = await d.coordinator.submitVehicle(number, body.data.side);
+    const record = {
+      backendId: readBackendId(body.data.backendId),
+      vehicleNumber: readBackendNumber(body.data.backendVehicleNumber),
+    };
+    const result = await d.coordinator.submitVehicle(number, body.data.side, record);
     switch (result.status) {
       case 'accepted':
         return reply.code(202).send({ cycleId: result.cycleId });
@@ -111,6 +116,7 @@ export function createPublicServer(d: PublicServerDeps): FastifyInstance {
   });
 
   app.post('/vehicle-pass', { onRequest: requireAllowedSource }, async (request, reply) => {
+    d.logger.info('vehicle_pass_received', { ip: request.ip, body: request.body });
     const body = vehiclePassSchema.safeParse(request.body);
     if (!body.success) return invalidRequest(reply);
     const kind = classifyMessage(body.data.message);

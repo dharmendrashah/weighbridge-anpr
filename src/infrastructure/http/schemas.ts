@@ -4,6 +4,9 @@ import { SIDES } from '../../domain/side.js';
 export const vehicleRequestSchema = z.object({
   vehicleNumber: z.string(),
   side: z.enum(SIDES),
+  /** Read leniently by `readBackendId`: a bad value means "no id", never a 400. */
+  backendId: z.unknown().optional(),
+  backendVehicleNumber: z.unknown().optional(),
 });
 
 const scalar = z.union([z.string(), z.number(), z.boolean()]);

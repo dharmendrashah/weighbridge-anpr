@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { NO_RECORD, type AnprRecord } from './anpr-record.js';
 import type { Side } from './side.js';
 import type { VehicleNumber } from './vehicle-number.js';
 
@@ -114,5 +115,7 @@ export class Cycle {
     readonly side: Side,
     readonly kind: CycleKind,
     readonly startedAtMs: number,
+    /** The backend record ANPR matched for this plate. The kiosk's id is checked against it. */
+    public expected: AnprRecord = NO_RECORD,
   ) {}
 }

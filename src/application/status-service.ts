@@ -22,6 +22,7 @@ export interface DeviceSummary {
 }
 
 export interface StatusSnapshot {
+  readonly checks: Readonly<Record<string, number>>;
   readonly weighbridgeId: string;
   readonly version: string;
   readonly uptimeS: number;
@@ -130,6 +131,7 @@ export class StatusService {
       cycle: coordinator.activeInfo(),
       watchman: this.d.watchman?.problems() ?? [],
       queue: coordinator.queueInfo(),
+      checks: metrics.checks(),
       guards: { ...coordinator.guardsInfo(), lastAbort: metrics.lastAbort() },
       devices: {
         barrier: {

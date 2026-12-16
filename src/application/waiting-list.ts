@@ -1,3 +1,4 @@
+import { firstWins, NO_RECORD, type AnprRecord } from '../domain/anpr-record.js';
 import type { Side } from '../domain/side.js';
 import type { VehicleNumber } from '../domain/vehicle-number.js';
 
@@ -9,6 +10,8 @@ export interface WaitingEntry {
   readonly firstSeenMs: number;
   lastSeenMs: number;
   conflictLogged: boolean;
+  /** What ANPR said about the backend record. It goes onto the cycle when the plate is admitted. */
+  record: AnprRecord;
 }
 
 export type TouchResult =
@@ -32,12 +35,19 @@ export class WaitingList {
 
   constructor(private readonly d: { ttlS: number; max: number; skipBlockS: number }) {}
 
-  touch(key: string, number: VehicleNumber, side: Side, nowMs: number): TouchResult {
+  touch(
+    key: string,
+    number: VehicleNumber,
+    side: Side,
+    nowMs: number,
+    record: AnprRecord = NO_RECORD,
+  ): TouchResult {
     this.sweep(nowMs);
     if (this.blocked.has(key)) return { kind: 'blocked' };
     const existing = this.entries.get(key);
     if (existing !== undefined) {
       existing.lastSeenMs = nowMs;
+      existing.record = firstWins(existing.record, record);
       const sideConflict = existing.side !== side && !existing.conflictLogged;
       if (sideConflict) existing.conflictLogged = true;
       return { kind: 'entry', entry: existing, position: this.positionOf(key), sideConflict };
@@ -50,6 +60,7 @@ export class WaitingList {
       firstSeenMs: nowMs,
       lastSeenMs: nowMs,
       conflictLogged: false,
+      record,
     };
     this.entries.set(key, entry);
     return { kind: 'entry', entry, position: this.entries.size, sideConflict: false };

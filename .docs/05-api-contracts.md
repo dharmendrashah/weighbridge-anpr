@@ -41,10 +41,20 @@ Request:
 { "vehicleNumber": "MH12AB1234", "side": "LEFT" }
 ```
 
-| Field           | Rule                                                                                                                 |
-| --------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `vehicleNumber` | string, trimmed, 1–30 chars after trim. The sign shows only the first 20. Must contain at least one letter or digit. |
-| `side`          | `"LEFT"` or `"RIGHT"`. The side the vehicle arrives from.                                                            |
+| Field                  | Rule                                                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `vehicleNumber`        | string, trimmed, 1–30 chars after trim. The sign shows only the first 20. Must contain at least one letter or digit. |
+| `side`                 | `"LEFT"` or `"RIGHT"`. The side the vehicle arrives from.                                                            |
+| `backendId`            | Optional. The backend record id ANPR matched for this plate (string or whole number, at most 100 characters).        |
+| `backendVehicleNumber` | Optional. The full number on that record, for example `3422YB` when the camera read `3422` (at most 30 characters).  |
+
+The two optional fields (0.8.0, [18](18-weighment-reconciliation.md)) are only
+**recorded and checked**: the controller compares `backendId` with the one the
+kiosk reports in its callback and logs the result (`scan`: `SAME`, `DIFFERENT`,
+`NO_EXPECTED_ID`, `NO_SCANNED_ID`). Nothing changes for the driver, the barriers or
+the answer. A missing, empty or odd value counts as absent and is **never** a `400`.
+The first value for a vehicle is kept; a later different one is logged as
+`anpr_record_changed`.
 
 No other fields are read. Unknown fields are ignored, not rejected, so ANPR
 can add metadata without breaking us.
@@ -163,6 +173,14 @@ The handler only resolves the cycle's weighment promise (or starts the
 exit-only cycle) and returns. It never waits for a barrier.
 
 A second callback for the same cycle returns `409`. The first one wins.
+
+Every callback is logged as `vehicle_pass_received` with its raw body (a `403` is
+refused before the body is read, so it logs only the source IP). A `409` also logs
+`weighment_refused` with a `why`: `no_active_cycle`, `plate_differs`,
+`cycle_id_differs`, `push_not_started`, `already_resolved`, `exit_only_cycle`,
+`late_window_expired` or `late_sensors_refused`. The kiosk does not retry, so these
+are the only trace. `/admin/status` (the TUI and `wb-controller status`) shows `checks` counters
+(`callback.*`, `scan.*`, `plate.*`) since the last start.
 
 **What the kiosk does after a non-`200` (confirmed by the site):** nothing. It
 does not retry. It goes back to waiting for the next vehicle scan. So a

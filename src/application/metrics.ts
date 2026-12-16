@@ -1,7 +1,12 @@
 import { PHASES, type Phase } from '../domain/cycle.js';
 import type { Side } from '../domain/side.js';
 import type { Clock } from './ports/clock.js';
-import type { AdmissionResult, CycleObserver, CycleRecord } from './ports/cycle-observer.js';
+import type {
+  AdmissionResult,
+  CheckKind,
+  CycleObserver,
+  CycleRecord,
+} from './ports/cycle-observer.js';
 
 export type DeviceKey =
   | 'adam.read'
@@ -77,6 +82,7 @@ export class Metrics implements CycleObserver {
   private readonly records: CycleRecord[] = [];
   private readonly admissionCounts: Record<string, number> = {};
   private readonly httpCounts: Record<string, number> = {};
+  private readonly checkCounts: Record<string, number> = {};
   private readonly devices = new Map<DeviceKey, MutableDevice>();
   private lastAbortRecord: CycleRecord | null = null;
   private lastVehicleMs: number | null = null;
@@ -105,6 +111,16 @@ export class Metrics implements CycleObserver {
     } else if (result === 'accepted') {
       this.padRefusals = null;
     }
+  }
+
+  checked(kind: CheckKind, result: string): void {
+    const key = `${kind}.${result}`;
+    this.checkCounts[key] = (this.checkCounts[key] ?? 0) + 1;
+  }
+
+  /** Kiosk callbacks, scan checks and plate checks since start, as `kind.result` counts. */
+  checks(): Readonly<Record<string, number>> {
+    return { ...this.checkCounts };
   }
 
   /** The middle sensor read high: a truck is on the bridge. */

@@ -5,21 +5,22 @@ import type {
   SubmitResult,
   WeighmentReport,
 } from '../../src/application/cycle-coordinator.js';
+import type { AnprRecord } from '../../src/domain/anpr-record.js';
 import type { VehicleNumber } from '../../src/domain/vehicle-number.js';
 import type { Side } from '../../src/domain/side.js';
 import { createPublicServer } from '../../src/infrastructure/http/public-server.js';
 import { RecordingLogger } from '../fakes/fakes.js';
 
 class StubCoordinator {
-  submitted: { number: VehicleNumber; side: Side }[] = [];
+  submitted: { number: VehicleNumber; side: Side; record?: AnprRecord | undefined }[] = [];
   reports: WeighmentReport[] = [];
   submitResult: SubmitResult = { status: 'accepted', cycleId: 'cycle-1' };
   callbackResult: CallbackResult = 'matched';
   shuttingDown = false;
   boom = false;
-  submitVehicle(number: VehicleNumber, side: Side): Promise<SubmitResult> {
+  submitVehicle(number: VehicleNumber, side: Side, record?: AnprRecord): Promise<SubmitResult> {
     if (this.boom) return Promise.reject(new Error('secret internal detail'));
-    this.submitted.push({ number, side });
+    this.submitted.push({ number, side, record });
     return Promise.resolve(this.submitResult);
   }
   reportWeighment(report: WeighmentReport): Promise<CallbackResult> {
@@ -36,11 +37,14 @@ afterEach(async () => {
   await app.close();
 });
 
+let logger: RecordingLogger;
+
 function setup(allowFrom: string[] = []) {
   const coordinator = new StubCoordinator();
+  logger = new RecordingLogger();
   app = createPublicServer({
     coordinator,
-    logger: new RecordingLogger(),
+    logger,
     anprToken: 'secret-token',
     vehiclePassAllowFrom: allowFrom,
   });
@@ -315,5 +319,71 @@ describe('POST /vehicle-pass', () => {
     });
     expect(mapped.statusCode).toBe(200);
     expect(c.reports).toHaveLength(2);
+  });
+});
+
+describe('the ANPR record on POST /api/v1/vehicles', () => {
+  const send = (extra: object) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/v1/vehicles',
+      headers: auth,
+      payload: JSON.stringify({ vehicleNumber: '3422', side: 'LEFT', ...extra }),
+    });
+
+  it('passes backendId and backendVehicleNumber on', async () => {
+    const c = setup();
+    expect((await send({ backendId: ' ab24 ', backendVehicleNumber: '3422YB' })).statusCode).toBe(
+      202,
+    );
+    expect(c.submitted[0]?.record).toEqual({ backendId: 'ab24', vehicleNumber: '3422YB' });
+  });
+
+  it('a numeric id becomes text', async () => {
+    const c = setup();
+    await send({ backendId: 42 });
+    expect(c.submitted[0]?.record).toEqual({ backendId: '42', vehicleNumber: null });
+  });
+
+  it('absent fields give an empty record', async () => {
+    const c = setup();
+    await send({});
+    expect(c.submitted[0]?.record).toEqual({ backendId: null, vehicleNumber: null });
+  });
+
+  it.each([null, {}, [], true, '', '   ', 'x'.repeat(101), 1.5])(
+    'a bad backendId (%j) is ignored and never a 400',
+    async (bad) => {
+      const c = setup();
+      expect((await send({ backendId: bad, backendVehicleNumber: bad })).statusCode).toBe(202);
+      expect(c.submitted[0]?.record).toEqual({ backendId: null, vehicleNumber: null });
+    },
+  );
+});
+
+describe('POST /vehicle-pass logging', () => {
+  it('logs the raw body of an accepted callback', async () => {
+    setup();
+    const body = { message: 'vehicle pass', data: { vehicleNo: '3422', backendId: 'ab24' } };
+    await pass(body);
+    expect(logger.entries.find((e) => e.event === 'vehicle_pass_received')?.fields).toMatchObject({
+      body,
+    });
+  });
+
+  it('logs the body of a refused (409) callback', async () => {
+    const c = setup();
+    c.callbackResult = 'unmatched';
+    await pass({ message: 'vehicle pass', data: { vehicleNo: '3422' } });
+    expect(logger.events()).toContain('vehicle_pass_received');
+  });
+
+  it('logs the body of a bad one (400)', async () => {
+    setup();
+    const body = { message: 'vehicle pass', data: { vehicleNo: null } };
+    expect((await pass(body)).statusCode).toBe(400);
+    expect(logger.entries.find((e) => e.event === 'vehicle_pass_received')?.fields).toMatchObject({
+      body,
+    });
   });
 });

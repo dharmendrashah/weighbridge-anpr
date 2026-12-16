@@ -27,6 +27,7 @@ export const STATUS: AdminStatus = {
     operatorRequest: null,
   },
   watchman: [],
+  checks: {},
   queue: null,
   guards: {
     cooldownRemainingMs: 0,

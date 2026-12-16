@@ -21,6 +21,7 @@ import { createPublicServer } from '../../src/infrastructure/http/public-server.
 import { EventRing } from '../../src/infrastructure/logging/event-ring.js';
 import { createVehicleNumber } from '../../src/domain/vehicle-number.js';
 import type { Side } from '../../src/domain/side.js';
+import { NO_RECORD, type AnprRecord } from '../../src/domain/anpr-record.js';
 import {
   FakeAudio,
   FakeBarrier,
@@ -202,8 +203,8 @@ export function createHarness(overrides: Partial<CycleConfig> = {}, faultAfterS 
     adminApp: () =>
       createAdminServer({ operator, status, metrics, ring, coordinator, hardwareBudgetMs: 60_000 }),
     vehicle,
-    submit(text: string, side: Side): Promise<SubmitResult> {
-      return clock.settle(coordinator.submitVehicle(vehicle(text), side));
+    submit(text: string, side: Side, record: AnprRecord = NO_RECORD): Promise<SubmitResult> {
+      return clock.settle(coordinator.submitVehicle(vehicle(text), side, record));
     },
     /** Puts a truck on the platform: all sensors high. */
     truckOn(): void {

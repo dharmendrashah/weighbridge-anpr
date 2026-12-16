@@ -236,7 +236,11 @@ RC-S13, RC-K1, RC-K3, RC-K4, RC-K7 to RC-K10).
 - `reportWeighment` returns a reason for every refusal (§7.4) and the `scan` result.
   `CallbackResult` grows from four values to a small object; the route and the log
   line use it.
-- The route logs the raw body of every callback, including `400` and `403`.
+- The route logs the raw body of every callback, including `400`. A `403` is refused
+  before the body is read (an existing rule), so it logs only the source IP.
+- **Built as 0.8.0, with one deviation:** a refused callback is logged with its `why`
+  and counted, but **not** scan checked (there is no cycle to take an expected id
+  from). Accepted callbacks and late passes are checked.
 - One `scan_check` log line per callback and `Metrics` counters, shown in `/status`.
 - No new config key, so no image-before-config ordering for this release.
 

@@ -87,6 +87,7 @@ export const statusSchema = z.object({
     })
     .nullable()
     .default(null),
+  checks: z.record(z.string(), z.number()).default({}),
   guards: z.object({
     cooldownRemainingMs: z.number(),
     recent: z.array(remaining),

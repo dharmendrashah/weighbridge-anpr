@@ -109,6 +109,49 @@ describe('the whole service over real sockets', () => {
     expect(stats.cycles.completed).toBe(1);
   });
 
+  it('a wrong scan is logged and counted, and the truck is released as usual', async () => {
+    site = await startSite();
+    const sent = await fetch(`${base()}/api/v1/vehicles`, {
+      method: 'POST',
+      headers: { authorization: 'Bearer tok' },
+      body: JSON.stringify({
+        vehicleNumber: '3422',
+        side: 'LEFT',
+        backendId: 'ab24',
+        backendVehicleNumber: '3422YB',
+      }),
+    });
+    expect(sent.status).toBe(202);
+    platform(true);
+    await until(() => site.kiosk.seen.length === 1, 3000, 'kiosk push');
+    expect(Object.keys(JSON.parse(site.kiosk.seen[0]?.body ?? '{}') as object)).toEqual([
+      'vehicleNo',
+      'cycleId',
+    ]);
+
+    const reply = await fetch(`${base()}/vehicle-pass`, {
+      method: 'POST',
+      body: JSON.stringify({
+        message: 'vehicle pass',
+        data: { vehicleNo: '3422', backendId: 'zz99' },
+      }),
+    });
+    expect(reply.status).toBe(200);
+    await until(() => pulses(site.adam, 17).length === 3, 3000, 'exit barrier pulse');
+
+    const lines = site.logs.map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines.find((l) => l.event === 'weighment_reported')).toMatchObject({
+      scan: 'DIFFERENT',
+      expectedBackendId: 'ab24',
+      backendId: 'zz99',
+    });
+    expect(lines.find((l) => l.event === 'vehicle_pass_received')).toMatchObject({
+      body: { message: 'vehicle pass', data: { vehicleNo: '3422', backendId: 'zz99' } },
+    });
+    const status = statusSchema.parse((await adminCall(site.socket, 'GET', '/admin/status')).json);
+    expect(status.checks).toMatchObject({ 'scan.DIFFERENT': 1, 'plate.digits': 1 });
+  });
+
   it('401 without the token, 409 while a cycle is active, same vehicle retry is idempotent', async () => {
     site = await startSite();
     expect((await postVehicle('A1', 'LEFT', 'wrong')).status).toBe(401);

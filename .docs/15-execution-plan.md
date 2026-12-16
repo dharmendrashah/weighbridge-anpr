@@ -57,6 +57,7 @@ relay guard is in 03 §5 and 02 §3.
 | R1   | 0.5.0   | Observe and prepare          | LED text cut at 20 (was 30)                          | none                            |
 | R2   | 0.6.0   | Handover and ordered waiting | none until the flag is on (default `http.port` 8000) | `queue.enabled`                 |
 | R3   | 0.7.0   | Driver outputs               | none until the flag is on                            | `queue.enabled`                 |
+| RC0  | 0.8.0   | Reconciliation stage 0 (18)  | none: records and checks only, no new config key     | none                            |
 | R4   | n/a     | Commissioning, then booms on | by the owner, per site                               | config only                     |
 
 Order of work: **site checks of §6 now (no code), R0, W, R1, then a gate, then R2,
