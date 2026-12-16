@@ -168,9 +168,9 @@ const ledgerSchema = z.strictObject({
     })
     .nullable()
     .default(null),
-  /** Off unless set. A read-only page on port 8090 behind this password; see `createPageServer`. */
+  /** Off unless set. A read-only page on port 8090. With `token` it asks for that password; without, anyone who can reach the port sees it. See `createPageServer`. */
   page: z
-    .strictObject({ token: z.string().min(16) })
+    .strictObject({ token: z.string().min(16).optional() })
     .nullable()
     .default(null),
 });

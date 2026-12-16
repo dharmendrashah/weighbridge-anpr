@@ -337,7 +337,7 @@ reduced to "enable the event file on wb1".
 
 A much smaller page than §8 describes: read only, no review notes, no SQLite.
 
-- Port **8090** on each weighbridge host, plain HTTP, behind a password (`ledger.page.token`,
+- Port **8090** on each weighbridge host, plain HTTP, with an optional password (`ledger.page.token`; none means no login,
   [06](06-configuration.md)). It is a second Fastify app in the same service and reads the event
   files on each request. It has two routes, `/` and `/report.csv`, and refuses every other path
   and method.

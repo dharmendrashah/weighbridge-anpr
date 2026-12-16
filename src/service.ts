@@ -298,7 +298,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     pageConfig === null
       ? null
       : createPageServer({
-          token: pageConfig.token,
+          token: pageConfig.token ?? null,
           readText: () => readLedger(config.ledger.path),
           now: () => new Date(),
           timeZone: config.ledger.timeZone,

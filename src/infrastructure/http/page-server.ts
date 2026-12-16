@@ -8,7 +8,8 @@ import { buildDay, parseEvents } from '../../checker/visits.js';
 export const PAGE_PORT = 8090;
 
 export interface PageServerDeps {
-  readonly token: string;
+  /** Null means no login at all. */
+  readonly token: string | null;
   readonly readText: () => Promise<string>;
   readonly now: () => Date;
   readonly timeZone: string;
@@ -42,17 +43,20 @@ function sameToken(given: string | null, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Two read-only routes behind a password (the user name is ignored): the day as a page, and as a CSV. */
+/** Two read-only routes, behind a password when a token is set (the user name is ignored): the day as a page, and as a CSV. */
 export function createPageServer(d: PageServerDeps): FastifyInstance {
   const app = Fastify({ logger: false });
 
-  app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
-    if (sameToken(passwordOf(request.headers.authorization), d.token)) return;
-    await reply
-      .code(401)
-      .header('WWW-Authenticate', 'Basic realm="Weighbridge report", charset="UTF-8"')
-      .send('Password required');
-  });
+  const token = d.token;
+  if (token !== null) {
+    app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
+      if (sameToken(passwordOf(request.headers.authorization), token)) return;
+      await reply
+        .code(401)
+        .header('WWW-Authenticate', 'Basic realm="Weighbridge report", charset="UTF-8"')
+        .send('Password required');
+    });
+  }
   app.setErrorHandler(async (_error, _request, reply) => {
     await reply.code(500).type('text/plain').send('The report could not be read.');
   });

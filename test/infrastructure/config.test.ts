@@ -197,7 +197,15 @@ describe('config', () => {
     fails((c) => (c.ledger = { enabled: false, report: report() }), 'ledger.enabled');
   });
 
-  it('the page needs the event file and a password of at least 16 characters', () => {
+  it('the page can be open to anyone on the network: no token means no login', () => {
+    expect(
+      load((c) => {
+        c.ledger = { enabled: true, page: {} };
+      }).ledger.page,
+    ).toEqual({});
+  });
+
+  it('the page needs the event file, and a token if given is at least 16 characters', () => {
     const page = (token: string) => (c: Record<string, Record<string, unknown>>) => {
       c.ledger = { enabled: true, page: { token } };
     };

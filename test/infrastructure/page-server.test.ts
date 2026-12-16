@@ -74,6 +74,18 @@ describe('the page server', () => {
     expect(r.body).not.toContain('WB-T');
   });
 
+  it('with no token configured the page opens without a login', async () => {
+    app = createPageServer({
+      token: null,
+      readText: () => Promise.resolve(ledger),
+      now: () => new Date('2026-12-16T12:00:00Z'),
+      timeZone: 'Asia/Muscat',
+      weighbridgeId: 'WB-T',
+    });
+    expect((await app.inject({ method: 'GET', url: '/' })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/report.csv' })).statusCode).toBe(200);
+  });
+
   it('any user name works with the right password', async () => {
     const r = await server().inject({
       method: 'GET',
