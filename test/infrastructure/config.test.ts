@@ -247,6 +247,29 @@ describe('config', () => {
     fails((x) => (x.watchman = { whatsapp: { ...whatsapp, phoneNumbers: [] } }), 'phoneNumbers');
   });
 
+  it('hides the page password and the mail password from the boot log', () => {
+    const c = load((x) => {
+      x.ledger = {
+        enabled: true,
+        page: { token: 'page-password-0123' },
+        report: {
+          to: ['boss@example.test'],
+          from: 'tms@example.test',
+          smtp: {
+            host: 'smtp.example.test',
+            port: 465,
+            secure: true,
+            user: 'u',
+            password: 'mail-pw-xyz',
+          },
+        },
+      };
+    });
+    const masked = JSON.stringify(maskSecrets(c));
+    expect(masked).not.toContain('page-password-0123');
+    expect(masked).not.toContain('mail-pw-xyz');
+  });
+
   it('reports bad JSON as a ConfigError', () => {
     expect(() => parseConfig('{', root)).toThrow(ConfigError);
   });

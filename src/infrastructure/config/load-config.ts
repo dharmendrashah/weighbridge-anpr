@@ -8,7 +8,14 @@ export const CONFIG_PATH = '/app/config/config.json';
 
 export class ConfigError extends Error {}
 
-const SECRET_KEYS = new Set(['anprToken', 'password', 'gatewayUrl', 'phoneNumbers', 'contentSid']);
+const SECRET_KEYS = new Set([
+  'anprToken',
+  'token',
+  'password',
+  'gatewayUrl',
+  'phoneNumbers',
+  'contentSid',
+]);
 
 function describe(error: ZodError): string {
   return error.issues
