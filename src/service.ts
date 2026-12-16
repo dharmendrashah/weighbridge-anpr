@@ -43,7 +43,7 @@ import { JsonlLedgerWriter } from './infrastructure/ledger/jsonl-ledger-writer.j
 import { PinoLogger } from './infrastructure/logging/pino-logger.js';
 import { SystemClock } from './infrastructure/system-clock.js';
 
-export const VERSION = '0.9.0';
+export const VERSION = '0.10.0';
 
 /** How often kiosk and LED signs are checked for a connection while idle, and how long one check waits. */
 const DRIVER_CLIPS = ['goLeft', 'goRight', 'kiosk', 'exitLeft', 'exitRight', 'operator'] as const;
