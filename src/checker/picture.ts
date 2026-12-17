@@ -14,6 +14,12 @@ const KINDS: readonly { result: RowResult; label: string; colour: string }[] = [
   { result: 'OPEN', label: 'Still going', colour: '#9aa7b2' },
 ];
 
+export interface PictureView {
+  readonly prev: string;
+  /** Null for today: there is no later day to show. */
+  readonly next: string | null;
+}
+
 const NIGHT_FROM_HOUR = 18;
 const DAY_FROM_HOUR = 6;
 /** Fewer trucks than this in a part of the day is too little to compare it with the other. */
@@ -161,4 +167,18 @@ export function dayPicture(r: DayReport): string {
     `${heading('📖 What do the colours mean?')}🟢 <b>Great.</b> The right truck was weighed.<br>🔴 <b>Mixed up.</b> The scale weighed a different truck than the camera thought.<br>🟠 <b>Missed.</b> The camera never saw the truck, but it drove on anyway.<br>🟡 <b>Told to wait.</b> The camera saw it, but the helper said not yet (a broken sensor, or the bridge was busy).<br>⚪ <b>Left early.</b> The truck drove away before it was weighed.<br>🔘 <b>Don't know.</b> From before we started keeping notes.`,
   );
   return wrap([score, groups, nightDay, short, meaning].join(''));
+}
+
+const PAGE_STYLE =
+  'body{margin:0;background:#eaf6ff}nav{padding:12px 20px;font:15px system-ui,sans-serif}nav a{margin-right:16px}';
+
+/** The picture as a page of its own, with the links the table page has. */
+export function renderPicturePage(r: DayReport, view: PictureView): string {
+  const links = [
+    `<a href="/picture?day=${view.prev}">Previous day</a>`,
+    ...(view.next === null ? [] : [`<a href="/picture?day=${view.next}">Next day</a>`]),
+    `<a href="/?day=${r.day}">Table of trucks</a>`,
+    `<a href="/report.csv?day=${r.day}">Download CSV</a>`,
+  ];
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.weighbridgeId)} ${r.day}</title><style>${PAGE_STYLE}</style></head><body><nav>${links.join('')}</nav>${dayPicture(r)}</body></html>`;
 }

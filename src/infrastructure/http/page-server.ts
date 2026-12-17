@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { renderDayPage } from '../../checker/page.js';
+import { renderPicturePage } from '../../checker/picture.js';
 import { dayReport, localDay, reportCsv } from '../../checker/report.js';
 import { buildDay, parseEvents } from '../../checker/visits.js';
 
@@ -43,7 +44,7 @@ function sameToken(given: string | null, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Two read-only routes, behind a password when a token is set (the user name is ignored): the day as a page, and as a CSV. */
+/** Three read-only routes, behind a password when a token is set (the user name is ignored): the day as a table, as a picture, and as a CSV. */
 export function createPageServer(d: PageServerDeps): FastifyInstance {
   const app = Fastify({ logger: false });
 
@@ -77,24 +78,32 @@ export function createPageServer(d: PageServerDeps): FastifyInstance {
     });
   };
 
-  app.get('/', async (request, reply) => {
-    const day = dayOf(request.query);
-    if (day === null)
-      return reply.code(400).type('text/plain').send('day must look like 2026-12-16');
-    const today = localDay(d.now().toISOString(), d.timeZone);
-    const asked = (request.query as { only?: unknown }).only;
-    const only = asked === 'different' || asked === 'missed' ? asked : null;
-    const html = renderDayPage(await load(day), {
-      only,
-      prev: shiftDay(day, -1),
-      next: day < today ? shiftDay(day, 1) : null,
-    });
-    return reply
+  const send = (reply: FastifyReply, html: string) =>
+    reply
       .header('Cache-Control', 'no-store')
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
       .type('text/html; charset=utf-8')
       .send(html);
+  const neighbours = (day: string) => ({
+    prev: shiftDay(day, -1),
+    next: day < localDay(d.now().toISOString(), d.timeZone) ? shiftDay(day, 1) : null,
+  });
+
+  app.get('/picture', async (request, reply) => {
+    const day = dayOf(request.query);
+    if (day === null)
+      return reply.code(400).type('text/plain').send('day must look like 2026-12-16');
+    return send(reply, renderPicturePage(await load(day), neighbours(day)));
+  });
+
+  app.get('/', async (request, reply) => {
+    const day = dayOf(request.query);
+    if (day === null)
+      return reply.code(400).type('text/plain').send('day must look like 2026-12-16');
+    const asked = (request.query as { only?: unknown }).only;
+    const only = asked === 'different' || asked === 'missed' ? asked : null;
+    return send(reply, renderDayPage(await load(day), { only, ...neighbours(day) }));
   });
 
   app.get('/report.csv', async (request, reply) => {

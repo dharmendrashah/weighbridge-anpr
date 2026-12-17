@@ -104,6 +104,7 @@ export function renderDayPage(r: DayReport, view: PageView): string {
           `<a href="/?day=${r.day}&amp;only=missed">Missed only</a>`,
         ]
       : [`<a href="/?day=${r.day}">All trucks</a>`]),
+    `<a href="/picture?day=${r.day}">Picture</a>`,
     `<a href="/report.csv?day=${r.day}">Download CSV</a>`,
   ];
   const table =

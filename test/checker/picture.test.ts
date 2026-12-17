@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayPicture } from '../../src/checker/picture.js';
+import { dayPicture, renderPicturePage } from '../../src/checker/picture.js';
 import { dayReport } from '../../src/checker/report.js';
 import type { Orphan, Verdict, Visit } from '../../src/checker/visits.js';
 
@@ -114,5 +114,34 @@ describe('the picture for the daily email', () => {
   it('is plain HTML an email program shows: no script, no link, no web font', () => {
     const html = picture([...same(2), visit('DIFFERENT')], [orphan('MISSED')]);
     expect(html).not.toMatch(/<script|<link|<img|@import|src=|href=/i);
+  });
+});
+
+describe('the picture as a page', () => {
+  const page = (next: string | null = null) =>
+    renderPicturePage(
+      dayReport({
+        visits: [visit('SAME')],
+        orphans: [],
+        day: '2026-12-16',
+        timeZone: 'Asia/Muscat',
+        weighbridgeId: 'WB02',
+      }),
+      { prev: '2026-12-15', next },
+    );
+
+  it('is a whole page with the picture, a title and links to the other days and the table', () => {
+    const html = page('2026-12-17');
+    expect(html).toMatch(/^<!doctype html>/);
+    expect(html).toContain('<title>WB02 2026-12-16</title>');
+    expect(html).toContain('1 of 1 truck went great');
+    expect(html).toContain('href="/picture?day=2026-12-15"');
+    expect(html).toContain('href="/picture?day=2026-12-17"');
+    expect(html).toContain('href="/?day=2026-12-16"');
+    expect(html).toContain('href="/report.csv?day=2026-12-16"');
+  });
+
+  it('has no link to a later day when there is none', () => {
+    expect(page()).not.toContain('Next day');
   });
 });

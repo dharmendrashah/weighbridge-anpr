@@ -117,6 +117,10 @@ describe('the day page', () => {
     expect(html).toContain('href="/?day=2026-12-16"');
   });
 
+  it('links to the picture of the same day', () => {
+    expect(page(mixed())).toContain('href="/picture?day=2026-12-16"');
+  });
+
   it('links to the missed filter', () => {
     expect(page(mixed())).toContain('href="/?day=2026-12-16&amp;only=missed"');
   });

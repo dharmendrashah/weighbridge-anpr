@@ -1,6 +1,6 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). The read-only page is built (0.12.0, §7.9). Missed and not admitted trucks are counted (0.14.0, §7.10). The daily email has a picture (0.15.0, §7.11). Stages 3 to 5 not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). The read-only page is built (0.12.0, §7.9). Missed and not admitted trucks are counted (0.14.0, §7.10). The daily email has a picture (0.15.0), and the page has it too (0.16.0), §7.11. Stages 3 to 5 not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
 style, plain-reading); their findings are folded in (§17). v2 adds the owner's
 answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
@@ -403,7 +403,9 @@ plain text body and the CSV stay as they were, for programs that show only text.
   only when each has **10 trucks**. Otherwise the picture says there are too few to say. A gap of
   **15 points** or more is called worse.
 - **Email-safe:** tables and inline styles only. No script, no link, no image and no web font.
-- **Not built:** the same picture on the page.
+- **On the page too (0.16.0):** `/picture?day=YYYY-MM-DD` on port 8090 shows the same picture, with
+  links to the previous and next day, the table and the CSV. The table page links to it. Same
+  password rule as the rest of the page.
 
 ## 8. Architecture, deploy and rollback
 

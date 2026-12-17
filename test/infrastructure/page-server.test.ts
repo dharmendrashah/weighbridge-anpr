@@ -150,6 +150,21 @@ describe('the page server', () => {
     );
   });
 
+  it('serves the picture of a day, behind the same password', async () => {
+    const a = server();
+    expect((await a.inject({ method: 'GET', url: '/picture?day=2026-12-15' })).statusCode).toBe(
+      401,
+    );
+    const r = await a.inject({ method: 'GET', url: '/picture?day=2026-12-15', headers: GOOD });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['content-type']).toContain('text/html');
+    expect(r.headers['content-security-policy']).toContain("default-src 'none'");
+    expect(r.body).toContain('WB-T');
+    expect(r.body).toContain('1 of 2 trucks went great');
+    const bad = await a.inject({ method: 'GET', url: '/picture?day=nope', headers: GOOD });
+    expect(bad.statusCode).toBe(400);
+  });
+
   it('only=different filters the rows', async () => {
     const r = await server().inject({
       method: 'GET',
