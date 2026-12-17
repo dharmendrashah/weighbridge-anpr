@@ -8,6 +8,7 @@ import type { WaitingEntry } from './waiting-list.js';
 import { AdmissionPolicy } from './admission-policy.js';
 import { bridgeFree } from './bridge-gate.js';
 import type { SignView } from './driver-signs.js';
+import { logPhase, traceOf } from './cycle-phase.js';
 import { QueueState, type QueueInfo } from './queue-state.js';
 import type { CycleConfig } from './cycle-config.js';
 import type { CycleWorkflow } from './cycle-workflow.js';
@@ -223,6 +224,7 @@ export class CycleCoordinator {
       side,
       ...this.recordFields(cycle),
     });
+    logPhase(this.d.logger, traceOf(cycle), 'detected');
     this.start(cycle);
     return { status: 'accepted', cycleId: cycle.cycleId };
   }
@@ -327,6 +329,7 @@ export class CycleCoordinator {
       ...(how.call && { calledByOperator: true }),
       ...(check.middleHigh && { middleWasHigh: true }),
     });
+    logPhase(this.d.logger, traceOf(cycle), 'detected');
     this.start(cycle);
     return { status: 'accepted', cycleId: cycle.cycleId };
   }
@@ -529,6 +532,7 @@ export class CycleCoordinator {
       this.queue.beginLeaving(outcome.kind === 'completed' ? 'passed' : 'aborted', cycle.side, {
         plate: cycle.number.display,
         problem: reason !== null && LATE_PASS_REASONS.has(reason),
+        trace: traceOf(cycle),
       });
     }
 
@@ -608,7 +612,14 @@ export class CycleCoordinator {
     }
     if (this.lateRemainingMs(memory) <= 0) return this.refused('late_window_expired', report);
 
-    const cycle = new Cycle(memory.number, memory.side, 'exit_only', clock.monotonicMs());
+    const cycle = new Cycle(
+      memory.number,
+      memory.side,
+      'exit_only',
+      clock.monotonicMs(),
+      memory.expected,
+      memory.cycleId,
+    );
     this.active = cycle;
     const snapshot = await this.d.sensors.read();
     if (!anyHigh(snapshot) || this.shuttingDown) {
@@ -629,6 +640,7 @@ export class CycleCoordinator {
       ...report.details,
     });
     this.observer.checked('callback', 'late_pass');
+    logPhase(this.d.logger, traceOf(cycle), 'weighed');
     this.start(cycle);
     return 'late_pass';
   }

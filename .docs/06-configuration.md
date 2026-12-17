@@ -208,6 +208,10 @@ MISSED (ANPR sent no plate), NOT_ADMITTED (ANPR sent it and no cycle started), s
 The port is fixed and `deploy/docker-compose.yml` publishes it. It is plain HTTP, so keep it on the
 site network and NetBird; a token is only a guard against a stray visitor.
 
+### Cycle cameras (`cameras`)
+
+Built in stages ([19](19-cycle-cameras.md)). Since 0.18.0 the controller accepts a `cameras` key and ignores what is in it: the camera service reads and checks it, so a wrong value there cannot stop the controller. The boot log masks the whole key. It needs `ledger.enabled`. Rollout: image first, then the key. Rollback: remove the key, then revert the image.
+
 ### Cycle timings
 
 Timer start and end points are defined in [03 §3](03-cycle-flow.md).

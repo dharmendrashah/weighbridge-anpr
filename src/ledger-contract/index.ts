@@ -7,6 +7,7 @@ export const LEDGER_VERSION = 1;
 export const LEDGER_EVENTS: ReadonlySet<string> = new Set([
   'service_started',
   'cycle_started',
+  'cycle_phase',
   'cycle_completed',
   'cycle_aborted',
   'vehicle_pass_received',

@@ -1,5 +1,6 @@
 import type { Side } from '../domain/side.js';
 import type { QueueConfig } from './cycle-config.js';
+import { logPhase } from './cycle-phase.js';
 import { Leaving, type LeavingSubject } from './leaving.js';
 import type { Clock } from './ports/clock.js';
 import type { Logger } from './ports/logger.js';
@@ -117,6 +118,9 @@ export class QueueState {
             handoverMs,
             slow: handoverMs > (this.d.queue.handoverS + this.d.queue.weightCheckS) * 1000,
           });
+          if (leaving.kind === 'passed' && leaving.subject.trace !== undefined) {
+            logPhase(this.d.logger, leaving.subject.trace, 'exited');
+          }
         }
         if (leaving.finished(now)) {
           this.leaving = null;

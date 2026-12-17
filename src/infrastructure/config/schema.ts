@@ -191,6 +191,8 @@ export const configSchema = z
     queue: queueSchema.prefault({}),
     watchman: watchmanSchema.prefault({}),
     ledger: ledgerSchema.prefault({}),
+    /** Read and checked by the camera service (19), not here: a bad block must not stop the controller. */
+    cameras: z.unknown().optional(),
   })
   .superRefine((c, ctx) => {
     const issue = (path: (string | number)[], message: string): void => {

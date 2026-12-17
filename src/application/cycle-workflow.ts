@@ -10,6 +10,7 @@ import type { LogFields, Logger } from './ports/logger.js';
 import { allLow, anyHigh, type PlatformSensors } from './ports/platform-sensors.js';
 import { highLabels } from './quarantine-sensors.js';
 import type { CycleConfig } from './cycle-config.js';
+import { logPhase, traceOf } from './cycle-phase.js';
 
 export interface WorkflowDeps {
   readonly barrier: BarrierController;
@@ -129,6 +130,7 @@ export class CycleWorkflow {
     this.mark(cycle, 'openEntry', startedAt);
     if (result !== 'ok') return cycle.abort.signal.aborted ? 'shutdown' : 'entry_barrier_fault';
     log.info('barrier_opened', { which: 'entry' });
+    logPhase(log, traceOf(cycle), 'entering');
     if (this.d.config.queue === null) {
       this.detached(log, 'led_show', {}, this.d.led.show(cycle.side, cycle.number.display));
       this.detached(log, 'audio_play', {}, this.d.audio.play(cycle.side, 'MOVE_FORWARD'));
@@ -159,6 +161,7 @@ export class CycleWorkflow {
       if (positioned.isStable()) {
         this.mark(cycle, 'position', startedAt);
         log.info('positioned', { waitedMs: t - startedAt });
+        logPhase(log, traceOf(cycle), 'positioned');
         return null;
       }
       if (!armed && anyHigh(snap)) {
@@ -216,6 +219,7 @@ export class CycleWorkflow {
       if (outcome !== null) {
         if (cycle.pushStartedAtMs !== null) this.mark(cycle, 'weighment', cycle.pushStartedAtMs);
         log.info('vehicle_pass', { outcome: outcome.kind });
+        if (outcome.kind === 'pass') logPhase(log, traceOf(cycle), 'weighed');
         return outcome.kind === 'failed' ? 'weighment_failed' : null;
       }
       if (cycle.deadline !== null && this.now() >= cycle.deadline.atMs) return 'weighment_timeout';
@@ -249,6 +253,7 @@ export class CycleWorkflow {
     this.mark(cycle, 'openExit', startedAt);
     if (result !== 'ok') return cycle.abort.signal.aborted ? 'shutdown' : 'exit_barrier_fault';
     log.info('barrier_opened', { which: 'exit' });
+    logPhase(log, traceOf(cycle), 'exiting');
     if (this.d.config.queue !== null) {
       this.speak(log, cycle.side, cycle.side === 'LEFT' ? 'EXIT_RIGHT' : 'EXIT_LEFT');
     }
@@ -275,6 +280,7 @@ export class CycleWorkflow {
       if (clear.isStable()) {
         this.mark(cycle, 'clear', startedAt);
         log.info('platform_clear', { waitedMs: this.now() - startedAt });
+        logPhase(log, traceOf(cycle), 'exited');
         return null;
       }
       await this.poll(cycle);

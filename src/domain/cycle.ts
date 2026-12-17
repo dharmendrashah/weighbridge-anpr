@@ -117,5 +117,7 @@ export class Cycle {
     readonly startedAtMs: number,
     /** The backend record ANPR matched for this plate. The kiosk's id is checked against it. */
     public expected: AnprRecord = NO_RECORD,
+    /** For an exit-only cycle: the aborted cycle it finishes. */
+    readonly lateOf: string | null = null,
   ) {}
 }

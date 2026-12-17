@@ -256,6 +256,13 @@ Built smaller than §7.1 and §7.2, to keep the controller simple. The differenc
   fields as the log line, so the checker joins them on `cycleId`. The `arrival`,
   `positioned`, `pushed`, `cycle_end` and `kiosk_cb` events of §7.1 are not written.
   Added in stage 2 if the checker needs them.
+- **`cycle_phase` (0.18.0, for the camera service, [19](19-cycle-cameras.md)).** One line per moment of a
+  cycle: `{phase, cycleId, side, backendId}`, and `lateOf` on a late pass. `phase` is `detected`, `entering`
+  (entry boom opened), `positioned`, `weighed` (a kiosk pass), `exiting` (exit boom opened) or `exited` (the
+  platform is clear). `side` is the side the truck arrived from. A forced cycle has no `positioned`, a failed
+  weighment no `weighed`, and a cycle that times out waiting for the platform to clear no `exited`. With
+  `queue.enabled` `exited` is written by the leaving poller, in the same place as `handover_done`.
+  The checker ignores it.
 - Common fields: `v` (1), `seq` (per file, restarts at 1 in each new file), `boot`
   (random per start), `ts`, `ev`, `wb`. There is no `mono`.
 - **Hook:** `PinoLogger` hands each listed event to the writer, before the log level

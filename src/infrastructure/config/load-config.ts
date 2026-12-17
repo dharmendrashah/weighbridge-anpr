@@ -15,6 +15,7 @@ const SECRET_KEYS = new Set([
   'gatewayUrl',
   'phoneNumbers',
   'contentSid',
+  'cameras',
 ]);
 
 function describe(error: ZodError): string {

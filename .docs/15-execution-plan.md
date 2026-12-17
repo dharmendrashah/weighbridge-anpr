@@ -50,23 +50,24 @@ relay guard is in 03 §5 and 02 §3.
 
 ## 2. Release plan
 
-| Rel. | Version | Name                               | Default behaviour change                             | Flag                            |
-| ---- | ------- | ---------------------------------- | ---------------------------------------------------- | ------------------------------- |
-| R0   | 0.4.7   | Sensor quarantine                  | none (default off), owner enables it                 | `sensors.faultAfterS` (0 = off) |
-| W    | 0.4.8   | Watchman (16)                      | new panel and command, no behaviour                  | `watchman.enabled`              |
-| R1   | 0.5.0   | Observe and prepare                | LED text cut at 20 (was 30)                          | none                            |
-| R2   | 0.6.0   | Handover and ordered waiting       | none until the flag is on (default `http.port` 8000) | `queue.enabled`                 |
-| R3   | 0.7.0   | Driver outputs                     | none until the flag is on                            | `queue.enabled`                 |
-| RC0  | 0.8.0   | Reconciliation stage 0 (18)        | none: records and checks only, no new config key     | none                            |
-| RC1  | 0.9.0   | Event file (18 §7.6)               | none: off by default, writes one file, never blocks  | `ledger.enabled`                |
-| RC2  | 0.10.0  | Report command (18 §7.7)           | none: a command that reads the event file            | `ledger.timeZone` (optional)    |
-| RC3  | 0.11.0  | Daily report email (18 §7.8)       | remove `ledger.report`, then revert the image        | `ledger.report` (optional)      |
-| RC4  | 0.12.0  | Read-only page (18 §7.9)           | remove `ledger.page`, then revert the image          | `ledger.page` (optional)        |
-| RC5  | 0.14.0  | Missed / not admitted (18 §7.10)   | revert the image (no config)                         | none                            |
-| RC6  | 0.15.0  | Daily email picture (18 §7.11)     | revert the image (no config)                         | none                            |
-| RC7  | 0.16.0  | Picture on the page (18 §7.11)     | revert the image (no config)                         | none                            |
-| RC8  | 0.17.0  | Site day 06:00 to 06:00 (18 §7.11) | revert the image (no config)                         | none                            |
-| R4   | n/a     | Commissioning, then booms on       | by the owner, per site                               | config only                     |
+| Rel. | Version | Name                                            | Default behaviour change                             | Flag                            |
+| ---- | ------- | ----------------------------------------------- | ---------------------------------------------------- | ------------------------------- |
+| R0   | 0.4.7   | Sensor quarantine                               | none (default off), owner enables it                 | `sensors.faultAfterS` (0 = off) |
+| W    | 0.4.8   | Watchman (16)                                   | new panel and command, no behaviour                  | `watchman.enabled`              |
+| R1   | 0.5.0   | Observe and prepare                             | LED text cut at 20 (was 30)                          | none                            |
+| R2   | 0.6.0   | Handover and ordered waiting                    | none until the flag is on (default `http.port` 8000) | `queue.enabled`                 |
+| R3   | 0.7.0   | Driver outputs                                  | none until the flag is on                            | `queue.enabled`                 |
+| RC0  | 0.8.0   | Reconciliation stage 0 (18)                     | none: records and checks only, no new config key     | none                            |
+| RC1  | 0.9.0   | Event file (18 §7.6)                            | none: off by default, writes one file, never blocks  | `ledger.enabled`                |
+| RC2  | 0.10.0  | Report command (18 §7.7)                        | none: a command that reads the event file            | `ledger.timeZone` (optional)    |
+| RC3  | 0.11.0  | Daily report email (18 §7.8)                    | remove `ledger.report`, then revert the image        | `ledger.report` (optional)      |
+| RC4  | 0.12.0  | Read-only page (18 §7.9)                        | remove `ledger.page`, then revert the image          | `ledger.page` (optional)        |
+| RC5  | 0.14.0  | Missed / not admitted (18 §7.10)                | revert the image (no config)                         | none                            |
+| RC6  | 0.15.0  | Daily email picture (18 §7.11)                  | revert the image (no config)                         | none                            |
+| RC7  | 0.16.0  | Picture on the page (18 §7.11)                  | revert the image (no config)                         | none                            |
+| RC8  | 0.17.0  | Site day 06:00 to 06:00 (18 §7.11)              | revert the image (no config)                         | none                            |
+| CM0  | 0.18.0  | `cycle_phase` events and the `cameras` key (19) | revert the image (remove `cameras` first, if set)    | none                            |
+| R4   | n/a     | Commissioning, then booms on                    | by the owner, per site                               | config only                     |
 
 Order of work: **site checks of §6 now (no code), R0, W, R1, then a gate, then R2,
 R3.** R2 and R3 share one flag. One flag means one rollback.

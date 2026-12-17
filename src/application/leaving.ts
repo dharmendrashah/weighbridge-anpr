@@ -1,4 +1,5 @@
 import { entryEndIndex, type Side } from '../domain/side.js';
+import type { CycleTrace } from './cycle-phase.js';
 import type { SensorSnapshot } from './ports/platform-sensors.js';
 
 export interface LeavingConfig {
@@ -12,6 +13,8 @@ export interface LeavingConfig {
 export interface LeavingSubject {
   readonly plate: string;
   readonly problem: boolean;
+  /** Which cycle it was, for the `exited` phase line. */
+  readonly trace?: CycleTrace;
 }
 
 export type LeavingBlock = 'bridge_busy' | 'handover' | 'side_change';

@@ -288,3 +288,16 @@ describe('config', () => {
     expect(masked).toContain('***');
   });
 });
+
+describe('cameras key', () => {
+  it('is accepted whatever it holds, so the camera service owns its shape', () => {
+    expect(() => load((c) => (c.cameras = { enabled: true, anything: [1, 2] }))).not.toThrow();
+    expect(() => load((c) => (c.cameras = { enabled: 'not even a boolean' }))).not.toThrow();
+    expect(() => load()).not.toThrow();
+  });
+
+  it('is masked in full in the boot log', () => {
+    const c = load((x) => (x.cameras = { cameras: { a: { url: 'rtsp://u:secret@1.2.3.4/x' } } }));
+    expect(JSON.stringify(maskSecrets(c))).not.toContain('secret');
+  });
+});
