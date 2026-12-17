@@ -6,6 +6,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -166,6 +167,20 @@ describe('CameraService', () => {
     expect(names[6]).toContain('-positioned-');
     expect(names.filter((n) => n.includes('-top-'))).toHaveLength(2);
     expect(existsSync(join(spool, 'c1', 'ended'))).toBe(true);
+  });
+
+  it('writes the ended marker once: later passes do not make it look newer', async () => {
+    tail.push(ev('c1', 'detected'));
+    const s = make();
+    await run(s);
+    now = new Date(NOW.getTime() + 31 * 60_000);
+    await run(s);
+    const marker = join(spool, 'c1', 'ended');
+    const old = new Date(NOW.getTime() - 3_600_000);
+    utimesSync(marker, old, old);
+    now = new Date(NOW.getTime() + 33 * 60_000);
+    await run(s);
+    expect(statSync(marker).mtimeMs).toBe(old.getTime());
   });
 
   it('mirrors the cameras for a truck from the right (CM-P2)', async () => {

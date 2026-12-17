@@ -192,6 +192,19 @@ describe('Poster: when a cycle is posted', () => {
     expect(maxConcurrent).toBe(1);
   });
 
+  it('the counts never drop to zero while a tick is scanning', async () => {
+    cycle('done', { markers: ['posted'] });
+    cycle('c1');
+    const p = make();
+    await p.tick();
+    const before = p.status().posted;
+    expect(before).toBe(2);
+    const t = p.tick();
+    const during = p.status().posted;
+    await t;
+    expect(during).toBe(before);
+  });
+
   it('two ticks at once post once', async () => {
     cycle('c1');
     const p = make();

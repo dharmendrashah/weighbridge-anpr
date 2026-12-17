@@ -289,7 +289,9 @@ export class CameraService {
       total -= oldest.bytes;
     }
     for (const row of keep) {
-      if (age(row) > CYCLE_MAX_MS) await writeFile(join(row.dir, ENDED), '').catch(() => undefined);
+      if (age(row) > CYCLE_MAX_MS) {
+        await writeFile(join(row.dir, ENDED), '', { flag: 'wx' }).catch(() => undefined);
+      }
     }
     this.cycles = keep.length;
     this.spoolBytes = total;

@@ -106,7 +106,9 @@ export class Poster {
   }
 
   private async scan(): Promise<Row[]> {
-    this.posted = this.failed = this.uncertain = 0;
+    let posted = 0;
+    let failed = 0;
+    let uncertain = 0;
     const rows: Row[] = [];
     for (const folder of await readdir(this.d.spoolDir).catch(() => [] as string[])) {
       const dir = join(this.d.spoolDir, folder);
@@ -123,9 +125,9 @@ export class Poster {
         continue;
       }
       const names = await readdir(dir).catch(() => [] as string[]);
-      if (names.includes('posted')) this.posted += 1;
-      else if (names.includes('failed')) this.failed += 1;
-      else if (names.includes('uncertain')) this.uncertain += 1;
+      if (names.includes('posted')) posted += 1;
+      else if (names.includes('failed')) failed += 1;
+      else if (names.includes('uncertain')) uncertain += 1;
       if (FINAL.some((marker) => names.includes(marker))) continue;
       rows.push({
         dir,
@@ -134,6 +136,7 @@ export class Poster {
         names,
       });
     }
+    [this.posted, this.failed, this.uncertain] = [posted, failed, uncertain];
     return rows.sort((a, b) => a.firstMs - b.firstMs);
   }
 
