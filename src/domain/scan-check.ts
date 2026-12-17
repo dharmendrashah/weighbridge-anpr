@@ -26,3 +26,14 @@ export function plateAgreement(cameraKey: string, backendNumber: string): PlateA
   const digits = backendKey.replace(/[^0-9]/g, '').replace(/^0+/, '');
   return /^[0-9]+$/.test(cameraKey) && digits === cameraKey ? 'digits' : 'disagree';
 }
+
+/**
+ * Is the plate in the kiosk callback the cycle's plate? The camera often reads only the digits (`4739`)
+ * while the kiosk sends the full number (`4739MK`), so a digits-only cycle key also matches a kiosk key
+ * with the same digits. A cycle key with letters must match exactly.
+ */
+export function samePlate(cycleKey: string, kioskKey: string): boolean {
+  if (kioskKey === cycleKey) return true;
+  if (!/^[0-9]+$/.test(cycleKey)) return false;
+  return kioskKey.replace(/[^0-9]/g, '').replace(/^0+/, '') === cycleKey;
+}

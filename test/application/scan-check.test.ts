@@ -156,6 +156,30 @@ describe('refused callbacks say why', () => {
     expect(logged(h, 'weighment_refused')).toMatchObject({ why: 'plate_differs' });
   });
 
+  it('the kiosk sends the full number, the cycle holds the camera digits: accepted', async () => {
+    const h = createHarness();
+    await toWeighment(h, '4739', record('ab24', '4739MK'));
+    expect(await pass(h, '4739MK', 'ab24')).toBe('matched');
+    expect(h.logger.find('weighment_refused')).toBeUndefined();
+    expect(logged(h, 'weighment_reported')).toMatchObject({ scan: 'SAME' });
+  });
+
+  it('the same full number on a late pass is accepted too', async () => {
+    const h = createHarness();
+    await toWeighment(h, '4739', record('ab24', '4739MK'));
+    await h.clock.advance(300_000);
+    await h.idle();
+    h.truckOn();
+    expect(await pass(h, '4739MK', 'ab24')).toBe('late_pass');
+  });
+
+  it('other digits with the same letters are still refused', async () => {
+    const h = createHarness();
+    await toWeighment(h, '4739', record('ab24', '4739MK'));
+    expect(await pass(h, '4738MK', 'ab24')).toBe('unmatched');
+    expect(logged(h, 'weighment_refused')).toMatchObject({ why: 'plate_differs' });
+  });
+
   it('a different cycle id', async () => {
     const h = createHarness();
     await toWeighment(h, '3422', record('ab24'));

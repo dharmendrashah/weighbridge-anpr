@@ -5,7 +5,7 @@ import {
   readBackendId,
   readBackendNumber,
 } from '../../src/domain/anpr-record.js';
-import { plateAgreement, scanCheck } from '../../src/domain/scan-check.js';
+import { plateAgreement, samePlate, scanCheck } from '../../src/domain/scan-check.js';
 
 describe('scanCheck', () => {
   it.each([
@@ -36,6 +36,25 @@ describe('plateAgreement', () => {
     ['3422', '---', null],
   ] as const)('camera %s, backend %s gives %s', (camera, backend, result) => {
     expect(plateAgreement(camera, backend)).toBe(result);
+  });
+});
+
+describe('samePlate (the kiosk callback against the cycle)', () => {
+  it.each([
+    ['4739', '4739', true],
+    ['4739', '4739MK', true],
+    ['4739', 'MK4739', true],
+    ['4739', '04739MK', true],
+    ['4739', '4738MK', false],
+    ['4739', '14739MK', false],
+    ['4739', '47390', false],
+    ['AB123', 'AB123', true],
+    ['AB123', 'AB123X', false],
+    ['AB123', '123', false],
+    ['4739', '', false],
+    ['4739', 'MK', false],
+  ])('cycle %s, kiosk %s: %s', (cycleKey, kioskKey, result) => {
+    expect(samePlate(cycleKey, kioskKey)).toBe(result);
   });
 });
 

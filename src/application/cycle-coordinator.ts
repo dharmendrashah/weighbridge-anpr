@@ -1,6 +1,6 @@
 import { firstWins, NO_RECORD, type AnprRecord } from '../domain/anpr-record.js';
 import { Cycle, type CycleOutcome, type RejectReason } from '../domain/cycle.js';
-import { plateAgreement, scanCheck } from '../domain/scan-check.js';
+import { plateAgreement, samePlate, scanCheck } from '../domain/scan-check.js';
 import type { Side } from '../domain/side.js';
 import { StableCondition } from '../domain/stable-condition.js';
 import { normaliseVehicleKey, type VehicleNumber } from '../domain/vehicle-number.js';
@@ -583,7 +583,9 @@ export class CycleCoordinator {
     if (!cycle.pushStarted) return this.refused('push_not_started', report);
     if (report.cycleId != null) {
       if (report.cycleId !== cycle.cycleId) return this.refused('cycle_id_differs', report);
-    } else if (report.key === null ? report.kind !== 'failed' : report.key !== cycle.number.key) {
+    } else if (
+      report.key === null ? report.kind !== 'failed' : !samePlate(cycle.number.key, report.key)
+    ) {
       return this.refused('plate_differs', report);
     }
     if (!cycle.weighment.resolve({ kind: report.kind })) {
@@ -607,7 +609,7 @@ export class CycleCoordinator {
     }
     if (report.cycleId != null) {
       if (report.cycleId !== memory.cycleId) return this.refused('cycle_id_differs', report);
-    } else if (report.key !== memory.number.key) {
+    } else if (!samePlate(memory.number.key, report.key)) {
       return this.refused('plate_differs', report);
     }
     if (this.lateRemainingMs(memory) <= 0) return this.refused('late_window_expired', report);
