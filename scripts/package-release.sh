@@ -10,7 +10,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 
 rm -rf "$out"
 mkdir -p "$out"
-cp "$root"/deploy/{wb-controller,docker-compose.yml,docker-compose.audio.yml,wb-controller.service,wb-controller-update.service,wb-controller-update.timer} "$out/"
+cp "$root"/deploy/{wb-controller,docker-compose.yml,docker-compose.audio.yml,docker-compose.camera.yml,wb-controller.service,wb-controller-update.service,wb-controller-update.timer} "$out/"
 cp "$root/config.example.json" "$out/"
 sed "s|^BAKED_VERSION=.*|BAKED_VERSION=\"${version#v}\"|" "$root/deploy/install.sh" >"$out/install.sh"
 chmod 0755 "$out/install.sh" "$out/wb-controller"

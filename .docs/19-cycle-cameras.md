@@ -152,19 +152,19 @@ driver of storage (Q44).
 
 ## 9. Config (all optional, `cameras` key)
 
-| Key                                         | Default | Rule                                                                                                                                                            |
-| ------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cameras.enabled`                           | `false` | Missing key or `false`: the sidecar exits 0 and stays stopped                                                                                                   |
-| `cameras.cameras.<name>.url`                | none    | RTSP URL (`…/live/ch0`), may carry the password. Masked in every log. The IP in the file name comes from it                                                     |
-| `cameras.map`                               | none    | Which cameras at which moment, per arrival side (§7)                                                                                                            |
-| `cameras.gcs.bucket`, `.prefix`, `.keyFile` | none    | `keyFile` is a path to a file on the host, mode 600, not the key itself                                                                                         |
-| `cameras.backend.url`, `.token`             | none    | The token lives only here                                                                                                                                       |
-| `cameras.skipFrames`                        | 8       | Frames dropped before the kept one                                                                                                                              |
-| `cameras.captureTimeoutMs`                  | 10000   | Hard stop per camera                                                                                                                                            |
-| `cameras.minFrameBytes`                     | 1000000 | Below 1 MB a frame counts as incomplete (incomplete ones measured 70 to 210 KB; good ones 5.6 MB or more). A dark night frame might be smaller: measured in CM1 |
-| `cameras.spoolMaxMb`                        | 15360   | Cap of the spool volume (15 GB)                                                                                                                                 |
-| `cameras.spoolMaxHours`                     | 72      | Age cap for unposted cycles                                                                                                                                     |
-| `cameras.uploadConcurrency`                 | 4       | Parallel uploads                                                                                                                                                |
+| Key                                         | Default | Rule                                                                                                                                                                             |
+| ------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cameras.enabled`                           | `false` | Missing key or `false`: the sidecar exits 0 and stays stopped                                                                                                                    |
+| `cameras.cameras.<name>.url`                | none    | RTSP URL (`…/live/ch0`), may carry the password. Masked in every log. The IP in the file name comes from it                                                                      |
+| `cameras.engine`                            | `auto`  | `auto`: GStreamer hardware decode first, `ffmpeg` if that gives no picture. Or `gst`, or `ffmpeg` only (D34). The moment-to-camera map is fixed in code (D35), not in the config |
+| `cameras.gcs.bucket`, `.prefix`, `.keyFile` | none    | `keyFile` is a path to a file on the host, mode 600, not the key itself                                                                                                          |
+| `cameras.backend.url`, `.token`             | none    | The token lives only here                                                                                                                                                        |
+| `cameras.skipFrames`                        | 8       | Frames dropped before the kept one                                                                                                                                               |
+| `cameras.captureTimeoutMs`                  | 10000   | Hard stop per camera                                                                                                                                                             |
+| `cameras.minFrameBytes`                     | 1000000 | Below 1 MB a frame counts as incomplete (incomplete ones measured 70 to 210 KB; good ones 5.6 MB or more). A dark night frame might be smaller: measured in CM1                  |
+| `cameras.spoolMaxMb`                        | 15360   | Cap of the spool volume (15 GB)                                                                                                                                                  |
+| `cameras.spoolMaxHours`                     | 72      | Age cap for unposted cycles                                                                                                                                                      |
+| `cameras.uploadConcurrency`                 | 4       | Parallel uploads                                                                                                                                                                 |
 
 Rollout: image first (CM0), then add the key. Rollback: remove the key, restart, then revert the image.
 `checkconfig` shows the `cameras` errors. Changing the key needs a restart of `wb-camera` (D20).
@@ -232,6 +232,19 @@ Rollout: image first (CM0), then add the key. Rollback: remove the key, restart,
 | CM-N36 | Ledger not enabled, or `cameras` without `ledger`                                                            | The sidecar refuses to start, and says why in its log                                                                                             | handled            |
 | CM-N37 | Bucket grows without limit (about 1.6 TB a month per site)                                                   | The sidecar never deletes from the bucket. A lifecycle rule is the bucket owner's (Q43)                                                           | risk               |
 | CM-N38 | A real night frame is smaller than 1 MB and is rejected as incomplete                                        | One retry, then a miss. Measured at night in CM1 to set the limit. The limit is a config key                                                      | open               |
+
+### CM1 as built (decisions made while building, 2026-12-17)
+
+| Id  | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D34 | You asked for the Jetson pipeline (`rtspsrc ! … nvv4l2decoder ! nvvidconv ! … videorate 1 fps ! multifilesink`) first and `ffmpeg` as the fallback. `pngenc` replaces `jpegenc` (PNG is required, D22). `decodebin` replaces the fixed `depay ! parse` chain, so H.264 and HEVC cameras both work. `engine: auto` tries GStreamer per shot and falls back to `ffmpeg` for that shot. The GStreamer process is stopped once the file is stable and at least `minFrameBytes`. |
+| D35 | `cameras.map` is dropped. The moment-to-camera map is fixed in `src/camera/shots.ts` (§7). `cameras.cameras` is keyed by the short names and a missing camera is skipped.                                                                                                                                                                                                                                                                                                   |
+| D36 | The sidecar is a compose override, `docker-compose.camera.yml`. The wrapper adds it only when `config.json` has a `"cameras"` key and the host has the `nvidia` Docker runtime. Removing the key and restarting removes the sidecar (`--remove-orphans`), so an image rollback no longer meets a `camera.js` that the old image does not have.                                                                                                                              |
+
+**Measured on wb1 (6 cameras in parallel, `/live/ch0`)**: GStreamer hardware decode took 3 to 5 s wall and about 12.7 s CPU;
+`ffmpeg` took about 3.8 s wall and about 10.7 s CPU. The hardware decoder gives **no gain**: PNG encoding of a 2688×1520 frame
+and the RTSP set-up dominate. **Image size (D23):** the `apt` layer grew from about 30 MB to 590 MB (`ffmpeg` and the GStreamer plugins), so the image is about 1.2 GB on disk. That is one layer, pulled once; later releases reuse it. One image is kept, a second image was not worth the release changes.
+GStreamer is still first, as asked. If a later measurement shows no use, set `engine: ffmpeg`.
 
 ## 11. Releases
 

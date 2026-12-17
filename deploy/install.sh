@@ -124,7 +124,7 @@ install_docker() {
 fetch_assets() {
   local repo="$1" version="$2" tmp="$3" name
   local base="https://github.com/$repo/releases/download/v$version"
-  local names=(wb-controller docker-compose.yml docker-compose.audio.yml wb-controller.service wb-controller-update.service wb-controller-update.timer config.example.json)
+  local names=(wb-controller docker-compose.yml docker-compose.audio.yml docker-compose.camera.yml wb-controller.service wb-controller-update.service wb-controller-update.timer config.example.json)
   if [ -n "${WB_SOURCE_DIR:-}" ]; then
     for name in "${names[@]}"; do cp "$WB_SOURCE_DIR/$name" "$tmp/$name"; done
     return 0
@@ -139,7 +139,7 @@ fetch_assets() {
 install_files() {
   local home="$1" tmp="$2"
   mkdir -p "$home/config"
-  install -m 0644 "$tmp/docker-compose.yml" "$tmp/docker-compose.audio.yml" "$home/"
+  install -m 0644 "$tmp/docker-compose.yml" "$tmp/docker-compose.audio.yml" "$tmp/docker-compose.camera.yml" "$home/"
   install -m 0644 "$tmp/wb-controller.service" "$tmp/wb-controller-update.service" "$tmp/wb-controller-update.timer" "$UNIT_DIR/"
   # New file, then rename: an update runs from the old copy of this script.
   sed "s|^WB_HOME_DEFAULT=.*|WB_HOME_DEFAULT=$home|" "$tmp/wb-controller" >"$CLI_PATH.new"

@@ -51,9 +51,18 @@ env_set() {
   fi
 }
 
+# The camera service (19) runs only when config.json has a "cameras" key and the host has the NVIDIA runtime.
+wants_camera() {
+  local runtimes
+  grep -q '"cameras"' "$WB_HOME/config/config.json" 2>/dev/null || return 1
+  runtimes="$(docker info --format '{{json .Runtimes}}' 2>/dev/null)" || return 1
+  [[ "$runtimes" == *nvidia* ]]
+}
+
 compose() {
   local files=(-f "$WB_HOME/docker-compose.yml") gid
   if [ -d /dev/snd ]; then files+=(-f "$WB_HOME/docker-compose.audio.yml"); fi
+  if wants_camera; then files+=(-f "$WB_HOME/docker-compose.camera.yml"); fi
   gid="$(getent group audio | cut -d: -f3 || true)"
   WB_AUDIO_GID="${gid:-29}" docker compose --project-directory "$WB_HOME" "${files[@]}" "$@"
 }
