@@ -94,7 +94,7 @@ export function createPageServer(d: PageServerDeps): FastifyInstance {
     const day = dayOf(request.query);
     if (day === null)
       return reply.code(400).type('text/plain').send('day must look like 2026-12-16');
-    return send(reply, renderPicturePage(await load(day), neighbours(day)));
+    return send(reply, renderPicturePage(await load(day), neighbours(day), d.now()));
   });
 
   app.get('/', async (request, reply) => {

@@ -40,6 +40,8 @@ const picture = (visits: Visit[], orphans: Orphan[] = []) =>
       weighbridgeId: 'WB02',
     }),
   );
+const EARLY = '2026-12-17T00:30:00.000Z';
+const times = (html: string, text: string) => html.split(text).length - 1;
 const same = (n: number, at = DAY) => Array.from({ length: n }, () => visit('SAME', at));
 
 describe('the picture for the daily email', () => {
@@ -75,11 +77,76 @@ describe('the picture for the daily email', () => {
 
   it('compares night and day, and says when there are too few trucks to compare', () => {
     const html = picture([...same(2, NIGHT), visit('DIFFERENT', NIGHT), ...same(1, DAY)]);
-    expect(html).toContain('Night');
+    expect(html).toContain('Evening (6 pm to 12 am)');
     expect(html).toContain('2 of 3 great');
     expect(html).toContain('Day');
     expect(html).toContain('1 of 1 great');
     expect(html).toContain('too few trucks');
+  });
+
+  // The site day 2026-12-16 runs from 06:00 on the 16th to 06:00 on the 17th, so 00:30Z on the 17th
+  // (04:30 in Muscat) is the end of it.
+  it('shows the daytime, the evening and the early morning of the next calendar day, in that order', () => {
+    const html = picture([...same(2, EARLY), ...same(1, DAY), ...same(3, NIGHT)]);
+    const at = [
+      'Daytime (6 am to 6 pm)',
+      'Evening (6 pm to 12 am)',
+      'Early morning (12 am to 6 am)',
+    ].map((name) => html.indexOf(name));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(html).toContain('2 of 2 great');
+    expect(html).toContain('3 of 3 great');
+  });
+
+  it('says the day runs from 6 am to 6 am the next morning', () => {
+    expect(picture(same(1))).toContain('6 am to 6 am the next morning');
+  });
+
+  describe('on a day that is not over', () => {
+    const forDay = (visits: Visit[], now: Date, day = '2026-12-16') =>
+      dayPicture(
+        dayReport({ visits, orphans: [], day, timeZone: 'Asia/Muscat', weighbridgeId: 'WB02' }),
+        now,
+      );
+    // 06:22Z is 10:22 in Muscat: the daytime is going, the evening and the early morning are to come.
+    const morning = new Date('2026-12-16T06:22:00.000Z');
+    // 00:40Z on the 17th is 04:40 there: it is still the site day of the 16th, in its last hours.
+    const lastHours = new Date('2026-12-17T00:40:00.000Z');
+
+    it('says the evening and the early morning have not started yet, and shows the daytime so far', () => {
+      const html = forDay(same(3, DAY), morning);
+      expect(times(html, 'not started yet')).toBe(2);
+      expect(html).toContain('3 of 3 great so far');
+    });
+
+    it('treats the hours after midnight as the last part of the same day', () => {
+      const html = forDay([...same(3, DAY), ...same(2, NIGHT), ...same(1, EARLY)], lastHours);
+      expect(html).not.toContain('not started yet');
+      expect(html).toContain('1 of 1 great so far');
+      expect(html).toContain('Today is not over yet');
+    });
+
+    it('does not compare night with day until the day is over', () => {
+      const html = forDay(
+        [...same(12, EARLY), ...Array.from({ length: 12 }, () => visit('NOT_WEIGHED', DAY))],
+        lastHours,
+      );
+      expect(html).toContain('Today is not over yet');
+      expect(html).not.toContain('did worse');
+    });
+
+    it('is over at 06:00 the next morning', () => {
+      const html = forDay(same(2, DAY), new Date('2026-12-17T02:00:00.000Z'));
+      expect(html).not.toContain('not started yet');
+      expect(html).not.toContain('not over yet');
+    });
+
+    it('a day that has ended has every part started', () => {
+      const html = forDay(same(2, '2026-12-15T06:00:00.000Z'), morning, '2026-12-15');
+      expect(html).not.toContain('not started yet');
+      expect(html).not.toContain('not over yet');
+    });
   });
 
   it('says no trucks for a part of the day that had none', () => {

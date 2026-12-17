@@ -22,7 +22,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The mail for one site day, built from the event files. */
 export async function dayMail(
-  d: Pick<DailyDeps, 'readText' | 'timeZone' | 'weighbridgeId'>,
+  d: Pick<DailyDeps, 'readText' | 'timeZone' | 'weighbridgeId'> & { readonly clock?: Date },
   day: string,
 ): Promise<Mail> {
   const { visits, orphans } = buildDay(parseEvents(await d.readText()).events);
@@ -33,7 +33,7 @@ export async function dayMail(
     timeZone: d.timeZone,
     weighbridgeId: d.weighbridgeId,
   });
-  return { ...emailMessage(report, reportCsv(report)), html: dayPicture(report) };
+  return { ...emailMessage(report, reportCsv(report)), html: dayPicture(report, d.clock ?? null) };
 }
 
 const localClock = (date: Date, timeZone: string): string =>
@@ -58,7 +58,7 @@ export function createDailyReport(d: DailyDeps): { tick: () => Promise<DailyResu
       const day = localDay(new Date(now.getTime() - DAY_MS).toISOString(), d.timeZone);
       if ((await d.lastSent()) === day) return 'not_due';
       if (now.getTime() < retryAt) return 'waiting';
-      if ((await d.send(await dayMail(d, day))) === 'ok') {
+      if ((await d.send(await dayMail({ ...d, clock: now }, day))) === 'ok') {
         await d.markSent(day);
         return 'sent';
       }

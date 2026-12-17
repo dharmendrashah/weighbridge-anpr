@@ -161,8 +161,15 @@ describe('the page server', () => {
     expect(r.headers['content-security-policy']).toContain("default-src 'none'");
     expect(r.body).toContain('WB-T');
     expect(r.body).toContain('1 of 2 trucks went great');
+    expect(r.body).not.toContain('not started yet');
     const bad = await a.inject({ method: 'GET', url: '/picture?day=nope', headers: GOOD });
     expect(bad.statusCode).toBe(400);
+  });
+
+  it('on today the picture says the evening has not started yet', async () => {
+    const b = server(ledger.replaceAll('2026-12-15T06:00:00Z', '2026-12-16T05:00:00Z'));
+    const today = await b.inject({ method: 'GET', url: '/picture?day=2026-12-16', headers: GOOD });
+    expect(today.body).toContain('not started yet');
   });
 
   it('only=different filters the rows', async () => {

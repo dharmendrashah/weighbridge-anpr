@@ -303,8 +303,9 @@ Much smaller than §8, §9 and §11. Nothing new runs all day.
 - **Flags:** `late_pass`, `operator_action`, `plate_disagrees`, `anpr_record_changed`,
   `duplicate_callback`, `multi_backend_id`, `aborted_after_pass`. A refused callback with
   no visit is counted as "not matched to a truck".
-- **Day** = the site day in `ledger.timeZone` (default `Asia/Muscat`), ending at local
-  midnight. A percentage is shown only from 20 checked visits.
+- **Day** = the site day in `ledger.timeZone` (default `Asia/Muscat`), from 06:00 local
+  to 06:00 the next morning (0.17.0). It is named by the date it started: 2026-12-17 is 06:00 on the
+  17th to 06:00 on the 18th. A percentage is shown only from 20 checked visits.
 - **Digest** = one line in plain words through the existing `watchman.whatsapp` gateway
   (counts, then each scan that does not match, with both short codes and the time).
   `--send` exits `1` if there is no gateway or it refuses. The email is the scheduled report (§7.8); this one is run by hand.
@@ -394,12 +395,15 @@ plain text body and the CSV stay as they were, for programs that show only text.
 
 - **One weighbridge, one day.** Each Jetson builds it from its own event file and sends its own
   email, so every weighbridge gets its own picture. No new config key.
+- **The day** is 06:00 to 06:00 (0.17.0), so the parts in order are daytime (06:00 to 18:00), evening
+  (18:00 to 24:00) and early morning (00:00 to 06:00 of the next calendar day). A part that has not
+  started yet says so, and night is not compared with day until the day is over.
 - **Content, in plain words:** a success score (smiley, percentage, stars, ten little trucks), a
   coloured bar of what happened to every truck, night against day, a short story and what the
   colours mean.
 - **Success** = trucks whose scan was the same, out of every truck the kiosk weighed or that was
   missed, not admitted, left early or failed. A refused callback is not a truck and is not counted.
-- **Night** is 18:00 to 06:00 site time and **day** is 06:00 to 18:00. Night and day are compared
+- **Night** is the evening and the early morning (18:00 to 06:00) and **day** is 06:00 to 18:00. Night and day are compared
   only when each has **10 trucks**. Otherwise the picture says there are too few to say. A gap of
   **15 points** or more is called worse.
 - **Email-safe:** tables and inline styles only. No script, no link, no image and no web font.
@@ -644,7 +648,7 @@ change after a re-check, and the page says so.
   page), `/api/visits/:id`, `POST /api/visits/:id/review` (note up to 1000 chars),
   `GET /export.csv?day`. Server-rendered HTML, no build step. CSV prefixes `'` to any
   field starting with `=`, `+`, `-` or `@`.
-- **Time:** site-local `timezone` in config; the day ends at local midnight.
+- **Time:** site-local `timezone` in config; the site day runs from 06:00 to 06:00 the next morning.
 - **Daily WhatsApp digest** through the existing gateway ([16 §8](16-watchman.md)):
   counts, each mismatch with both plates and the weight, unverified count, "checker
   was down from X to Y". This is what the owner reads.

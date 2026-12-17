@@ -76,7 +76,7 @@ export async function runChecker(args: CheckerArgs, d: CheckerDeps): Promise<num
       d.print('cannot email: ledger.report is not set in config.json');
       return 1;
     }
-    if ((await d.sendMail(await dayMail(d, day))) !== 'ok') {
+    if ((await d.sendMail(await dayMail({ ...d, clock: d.now }, day))) !== 'ok') {
       d.print('the email was not sent, see the log');
       return 1;
     }

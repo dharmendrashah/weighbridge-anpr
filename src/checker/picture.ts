@@ -1,4 +1,11 @@
-import { dayRows, localTime, type DayReport, type RowResult } from './report.js';
+import {
+  DAY_STARTS_AT_HOUR,
+  dayRows,
+  localDay,
+  localTime,
+  type DayReport,
+  type RowResult,
+} from './report.js';
 
 /** Plain words, a colour and a face for each kind of truck. */
 const KINDS: readonly { result: RowResult; label: string; colour: string }[] = [
@@ -20,8 +27,15 @@ export interface PictureView {
   readonly next: string | null;
 }
 
-const NIGHT_FROM_HOUR = 18;
-const DAY_FROM_HOUR = 6;
+/**
+ * The site day in the order it happens, from 06:00 to 06:00. `from` and `to` are hours since the
+ * day started. Night is the evening and the early morning of the next calendar day.
+ */
+const WINDOWS = [
+  { name: '☀️ Daytime (6 am to 6 pm)', from: 0, to: 12, night: false },
+  { name: '🌙 Evening (6 pm to 12 am)', from: 12, to: 18, night: true },
+  { name: '🌙 Early morning (12 am to 6 am)', from: 18, to: 24, night: true },
+] as const;
 /** Fewer trucks than this in a part of the day is too little to compare it with the other. */
 const ENOUGH_TO_COMPARE = 10;
 /** The gap, in percentage points, that is worth saying out loud. */
@@ -53,14 +67,15 @@ const heading = (text: string): string =>
 const note = (text: string): string =>
   `<div style="background:#fff8d6;border-radius:14px;padding:10px 14px;margin-top:12px;font-size:16px">${text}</div>`;
 
-const hourOf = (ts: string, timeZone: string): number =>
-  Number.parseInt(localTime(ts, timeZone).slice(0, 2), 10);
+/** Whole hours since the site day started, 0 to 23. */
+const hoursIntoDay = (ts: string, timeZone: string): number =>
+  (Number.parseInt(localTime(ts, timeZone).slice(0, 2), 10) - DAY_STARTS_AT_HOUR + 24) % 24;
 
 /** One weighbridge, one site day, as a picture a child could read. Email-safe: tables and inline styles only. */
-export function dayPicture(r: DayReport): string {
+export function dayPicture(r: DayReport, now: Date | null = null): string {
   const rows = dayRows(r).filter((x) => x.result !== 'REFUSED');
   const wrap = (inner: string): string =>
-    `<div style="background:#eaf6ff;padding:20px;${FONT}"><div style="max-width:640px;margin:0 auto"><div style="text-align:center;font-size:30px;font-weight:bold;color:#243;margin:4px 0">⚖️ ${esc(r.weighbridgeId)}: how did our truck helper do? ⚖️</div><div style="text-align:center;font-size:18px;color:#243;margin-bottom:18px">${esc(r.day)}, every truck that drove onto the big scale</div>${inner}</div></div>`;
+    `<div style="background:#eaf6ff;padding:20px;${FONT}"><div style="max-width:640px;margin:0 auto"><div style="text-align:center;font-size:30px;font-weight:bold;color:#243;margin:4px 0">⚖️ ${esc(r.weighbridgeId)}: how did our truck helper do? ⚖️</div><div style="text-align:center;font-size:18px;color:#243;margin-bottom:18px">${esc(r.day)}, 6 am to 6 am the next morning, every truck that drove onto the big scale</div>${inner}</div></div>`;
   if (rows.length === 0) return wrap(card(`${heading('😴 Quiet day')}No trucks were weighed.`));
 
   const total = rows.length;
@@ -96,39 +111,54 @@ export function dayPicture(r: DayReport): string {
     `${heading('🎨 What happened to every truck?')}Each colour is a group of trucks. The bigger the colour, the more trucks.<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:10px 0"><tr>${cells}</tr></table><div style="line-height:1.9">${legend}</div>`,
   );
 
-  const part = (isNight: boolean) =>
-    rows.filter((x) => {
-      const h = hourOf(x.ts, r.timeZone);
-      return isNight
-        ? h >= NIGHT_FROM_HOUR || h < DAY_FROM_HOUR
-        : h >= DAY_FROM_HOUR && h < NIGHT_FROM_HOUR;
+  const hourNow = now === null ? null : hoursIntoDay(now.toISOString(), r.timeZone);
+  const isToday = now !== null && localDay(now.toISOString(), r.timeZone) === r.day;
+  const started = (from: number): boolean =>
+    now === null ||
+    r.day < localDay(now.toISOString(), r.timeZone) ||
+    (isToday && (hourNow ?? 0) >= from);
+  const over = (to: number): boolean =>
+    now === null ||
+    r.day < localDay(now.toISOString(), r.timeZone) ||
+    (isToday && (hourNow ?? 0) >= to);
+  const parts = WINDOWS.map((w) => {
+    const inside = rows.filter((x) => {
+      const h = hoursIntoDay(x.ts, r.timeZone);
+      return h >= w.from && h < w.to;
     });
-  const sides = [
-    { name: '🌙 Night (6 pm to 6 am)', rows: part(true) },
-    { name: '☀️ Day (6 am to 6 pm)', rows: part(false) },
-  ].map((s) => ({
-    ...s,
-    good: s.rows.filter((x) => x.result === 'SAME').length,
-  }));
-  const sideRows = sides
+    return {
+      ...w,
+      rows: inside,
+      good: inside.filter((x) => x.result === 'SAME').length,
+      started: started(w.from),
+      over: over(w.to),
+    };
+  });
+  const sideRows = parts
     .map((s) => {
-      if (s.rows.length === 0) {
-        return `<tr><td style="padding:6px 0;width:42%">${s.name}</td><td style="color:#6b7a89">no trucks</td></tr>`;
-      }
+      const label = `<td style="padding:6px 0;width:42%">${s.name}</td>`;
+      if (!s.started) return `<tr>${label}<td style="color:#6b7a89">not started yet</td></tr>`;
+      if (s.rows.length === 0) return `<tr>${label}<td style="color:#6b7a89">no trucks</td></tr>`;
       const sp = rate(s.good, s.rows.length);
-      return `<tr><td style="padding:6px 0;width:42%">${s.name}</td><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#eef3f7;border-radius:14px"><table role="presentation" width="${String(Math.max(sp, 12))}%" cellpadding="0" cellspacing="0"><tr><td align="center" style="background:${sp >= 60 ? '#2eaa57' : '#f08a24'};color:#ffffff;font-weight:bold;border-radius:14px;padding:6px 0">${String(sp)}%</td></tr></table></td></tr></table><div style="font-size:14px;color:#456">${String(s.good)} of ${String(s.rows.length)} great</div></td></tr>`;
+      return `<tr>${label}<td><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#eef3f7;border-radius:14px"><table role="presentation" width="${String(Math.max(sp, 12))}%" cellpadding="0" cellspacing="0"><tr><td align="center" style="background:${sp >= 60 ? '#2eaa57' : '#f08a24'};color:#ffffff;font-weight:bold;border-radius:14px;padding:6px 0">${String(sp)}%</td></tr></table></td></tr></table><div style="font-size:14px;color:#456">${String(s.good)} of ${String(s.rows.length)} great${s.over ? '' : ' so far'}</div></td></tr>`;
     })
     .join('');
-  const [night, day] = sides;
-  const comparable =
-    night !== undefined &&
-    day !== undefined &&
-    night.rows.length >= ENOUGH_TO_COMPARE &&
-    day.rows.length >= ENOUGH_TO_COMPARE;
-  let verdict =
-    'There were too few trucks in one part of the day to say if night and day are different.';
+  const dayOver = parts.every((s) => s.over);
+  const sum = (night: boolean) => {
+    const own = parts.filter((s) => s.night === night);
+    return {
+      total: own.reduce((n, s) => n + s.rows.length, 0),
+      good: own.reduce((n, s) => n + s.good, 0),
+    };
+  };
+  const night = sum(true);
+  const day = sum(false);
+  const comparable = dayOver && night.total >= ENOUGH_TO_COMPARE && day.total >= ENOUGH_TO_COMPARE;
+  let verdict = dayOver
+    ? 'There were too few trucks in one part of the day to say if night and day are different. We need more days.'
+    : 'Today is not over yet, so night and day cannot be compared fairly. Look again tomorrow.';
   if (comparable) {
-    const gap = rate(day.good, day.rows.length) - rate(night.good, night.rows.length);
+    const gap = rate(day.good, day.total) - rate(night.good, night.total);
     verdict =
       gap >= BIG_GAP
         ? 'The helper did worse at night.'
@@ -137,7 +167,7 @@ export function dayPicture(r: DayReport): string {
           : 'Night and day were about the same.';
   }
   const nightDay = card(
-    `${heading('🌙 Night or ☀️ day?')}Does the helper do worse in the dark?<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px">${sideRows}</table>${note(esc(comparable ? verdict : `⚠️ ${verdict} We need more days.`))}`,
+    `${heading('🌙 Night or ☀️ day?')}Does the helper do worse in the dark? Night is the early morning and the evening.<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px">${sideRows}</table>${note(esc(comparable ? verdict : `⚠️ ${verdict}`))}`,
   );
 
   const problems = labels.filter((k) => k.label !== 'Great');
@@ -173,12 +203,16 @@ const PAGE_STYLE =
   'body{margin:0;background:#eaf6ff}nav{padding:12px 20px;font:15px system-ui,sans-serif}nav a{margin-right:16px}';
 
 /** The picture as a page of its own, with the links the table page has. */
-export function renderPicturePage(r: DayReport, view: PictureView): string {
+export function renderPicturePage(
+  r: DayReport,
+  view: PictureView,
+  now: Date | null = null,
+): string {
   const links = [
     `<a href="/picture?day=${view.prev}">Previous day</a>`,
     ...(view.next === null ? [] : [`<a href="/picture?day=${view.next}">Next day</a>`]),
     `<a href="/?day=${r.day}">Table of trucks</a>`,
     `<a href="/report.csv?day=${r.day}">Download CSV</a>`,
   ];
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.weighbridgeId)} ${r.day}</title><style>${PAGE_STYLE}</style></head><body><nav>${links.join('')}</nav>${dayPicture(r)}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(r.weighbridgeId)} ${r.day}</title><style>${PAGE_STYLE}</style></head><body><nav>${links.join('')}</nav>${dayPicture(r, now)}</body></html>`;
 }

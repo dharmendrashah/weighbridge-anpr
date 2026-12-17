@@ -47,9 +47,12 @@ const report = (visits: Visit[], orphans: Orphan[] = [], day = '2026-12-16') =>
   dayReport({ visits, orphans, day, timeZone: TZ, weighbridgeId: 'WB02' });
 
 describe('the day a visit belongs to', () => {
-  it('is the site-local day, which ends at local midnight', () => {
+  it('is the site day, which starts at 06:00 local and ends at 06:00 the next morning', () => {
+    expect(localDay('2026-12-16T01:59:59Z', TZ)).toBe('2026-12-15');
+    expect(localDay('2026-12-16T02:00:00Z', TZ)).toBe('2026-12-16');
     expect(localDay('2026-12-16T19:59:59Z', TZ)).toBe('2026-12-16');
-    expect(localDay('2026-12-16T20:00:00Z', TZ)).toBe('2026-12-17');
+    expect(localDay('2026-12-17T01:59:59Z', TZ)).toBe('2026-12-16');
+    expect(localDay('2026-12-17T02:00:00Z', TZ)).toBe('2026-12-17');
   });
 });
 

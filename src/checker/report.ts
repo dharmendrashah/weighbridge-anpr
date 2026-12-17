@@ -34,10 +34,15 @@ const part = (iso: string, timeZone: string, type: string, options: Intl.DateTim
     .formatToParts(new Date(iso))
     .find((p) => p.type === type)?.value ?? '';
 
-/** The site-local date, `YYYY-MM-DD`. The day ends at local midnight. */
+/** The site day starts at this local hour and ends at the same hour the next morning. */
+export const DAY_STARTS_AT_HOUR = 6;
+const HOUR_MS = 60 * 60 * 1000;
+
+/** The site day, `YYYY-MM-DD`: the date at which it started, at 06:00 local. */
 export function localDay(iso: string, timeZone: string): string {
+  const shifted = new Date(Date.parse(iso) - DAY_STARTS_AT_HOUR * HOUR_MS).toISOString();
   const get = (type: string) =>
-    part(iso, timeZone, type, { year: 'numeric', month: '2-digit', day: '2-digit' });
+    part(shifted, timeZone, type, { year: 'numeric', month: '2-digit', day: '2-digit' });
   return `${get('year')}-${get('month')}-${get('day')}`;
 }
 
