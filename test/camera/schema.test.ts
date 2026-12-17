@@ -92,6 +92,42 @@ describe('readCameraSettings: site name and WhatsApp (the controller watchman bl
   });
 });
 
+describe('readCameraSettings: cameras.gcs', () => {
+  const gcs = { bucket: 'linqhaul-production', keyFile: '/app/config/gcs-key.json' };
+
+  it('has no upload unless cameras.gcs is set', () => {
+    const r = readCameraSettings(on());
+    expect(r.kind === 'on' && r.config.gcs).toBeUndefined();
+  });
+
+  it('applies the upload defaults', () => {
+    const r = readCameraSettings(on({ gcs }));
+    expect(r.kind === 'on' && r.config.gcs).toEqual({ ...gcs, prefix: 'vehicle-cycles' });
+    expect(r.kind === 'on' && r.config.timeZone).toBe('Asia/Muscat');
+    expect(r.kind === 'on' && r.config.uploadConcurrency).toBe(4);
+  });
+
+  it('takes a prefix, a time zone and a concurrency', () => {
+    const r = readCameraSettings(
+      on({ gcs: { ...gcs, prefix: 'test-cycles' }, timeZone: 'UTC', uploadConcurrency: 2 }),
+    );
+    expect(r.kind === 'on' && r.config.gcs?.prefix).toBe('test-cycles');
+    expect(r.kind === 'on' && r.config.timeZone).toBe('UTC');
+    expect(r.kind === 'on' && r.config.uploadConcurrency).toBe(2);
+  });
+
+  it('refuses a missing bucket, a prefix with a slash at the ends, an unknown key and a bad time zone', () => {
+    for (const bad of [
+      { gcs: { keyFile: gcs.keyFile } },
+      { gcs: { ...gcs, prefix: '/x/' } },
+      { gcs: { ...gcs, extra: 1 } },
+      { gcs, timeZone: 'Mars/Base' },
+    ]) {
+      expect(readCameraSettings(on(bad)).kind).toBe('error');
+    }
+  });
+});
+
 describe('cameraHost and maskSecrets', () => {
   it('gives the address in the url', () => {
     expect(cameraHost(URL1)).toBe('172.19.22.2');

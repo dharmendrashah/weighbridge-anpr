@@ -7,6 +7,8 @@ import { SpawnRunner } from './camera/runner.js';
 import { maskSecrets, readCameraSettings, type CameraSettings } from './camera/schema.js';
 import { RtspProbe } from './camera/probe.js';
 import { CameraService } from './camera/service.js';
+import { GcsStore, readKeyFile } from './camera/gcs.js';
+import { Uploader } from './camera/uploader.js';
 import { CameraWatch } from './camera/watch.js';
 import { WhatsAppNotify } from './camera/whatsapp.js';
 
@@ -17,6 +19,7 @@ const RECHECK_MS = 30_000;
 const TICK_MS = 1000;
 const WATCH_EVERY_MS = 30_000;
 const PROBE_TIMEOUT_MS = 3000;
+const UPLOAD_TIMEOUT_MS = 60_000;
 
 const log = jsonLog(
   (line) => {
@@ -39,6 +42,33 @@ function readSettings(): ReturnType<typeof readCameraSettings> {
   }
 }
 
+function uploaderFor(config: CameraSettings): Uploader | null {
+  if (config.gcs === undefined) return null;
+  const key = readKeyFile(config.gcs.keyFile);
+  if (typeof key === 'string') {
+    log('error', 'upload_off', { reason: key });
+    return null;
+  }
+  log('info', 'upload_on', { bucket: config.gcs.bucket, prefix: config.gcs.prefix });
+  return new Uploader({
+    spoolDir: `${ROOT}/spool`,
+    store: new GcsStore({
+      bucket: config.gcs.bucket,
+      key,
+      now: () => new Date(),
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+    }),
+    now: () => new Date(),
+    log,
+    prefix: config.gcs.prefix,
+    timeZone: config.timeZone,
+    concurrency: config.uploadConcurrency,
+    retryBaseMs: 5000,
+    retryMaxMs: 300_000,
+    authRetryMs: 900_000,
+  });
+}
+
 async function serve(config: CameraSettings): Promise<void> {
   const watch = new CameraWatch({
     cameras: config.cameras,
@@ -54,6 +84,7 @@ async function serve(config: CameraSettings): Promise<void> {
     missesToRaise: 3,
   });
   let watchedAt = 0;
+  const uploader = uploaderFor(config);
   const service = new CameraService({
     tail: new EventTail(config.ledgerPath, `${ROOT}/cursor.json`, () => new Date()),
     grabber: new FrameGrabber(new SpawnRunner(), config),
@@ -69,6 +100,7 @@ async function serve(config: CameraSettings): Promise<void> {
       watch.recordShot(camera, ok);
     },
     problems: () => watch.problems(),
+    uploadStatus: () => uploader?.status() ?? null,
   });
   await service.start();
   log('info', 'camera_started', { engine: config.engine, cameras: Object.keys(config.cameras) });
@@ -80,6 +112,7 @@ async function serve(config: CameraSettings): Promise<void> {
           log('error', 'camera_watch_error', { error: maskSecrets(String(error)) });
         });
       }
+      void uploader?.tick();
       await service.tick();
       await service.idle();
     } catch (error) {

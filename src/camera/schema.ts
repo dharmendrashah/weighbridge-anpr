@@ -3,6 +3,15 @@ import { CAMERA_NAMES } from './shots.js';
 
 const posInt = z.number().int().positive();
 
+function isTimeZone(name: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: name });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const camerasSchema = z.strictObject({
   enabled: z.boolean(),
   cameras: z
@@ -20,6 +29,24 @@ const camerasSchema = z.strictObject({
   minFrameBytes: posInt.default(1_000_000),
   spoolMaxMb: posInt.default(15_360),
   spoolMaxHours: posInt.default(72),
+  /** Pictures go to this bucket. Missing: they stay in the spool. */
+  gcs: z
+    .strictObject({
+      bucket: z.string().min(1),
+      /** Path of the service-account key file inside the container, for example `/app/config/gcs-key.json`. */
+      keyFile: z.string().min(1),
+      prefix: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/, 'letters, digits, - and _ only')
+        .default('vehicle-cycles'),
+    })
+    .optional(),
+  /** The calendar date in the object name is the date in this zone. */
+  timeZone: z
+    .string()
+    .refine(isTimeZone, 'not a time zone name such as Asia/Muscat')
+    .default('Asia/Muscat'),
+  uploadConcurrency: posInt.default(4),
 });
 
 const whatsappSchema = z.strictObject({

@@ -120,6 +120,7 @@ interface Status {
   updatedAt: string;
   cameras: Record<string, { ok: number; missed: number }>;
   problems: unknown[];
+  upload: unknown;
 }
 const status = (): Status => JSON.parse(readFileSync(join(spool, 'status.json'), 'utf8')) as Status;
 const header = (cycle: string): { backendId: string } =>
@@ -279,6 +280,12 @@ describe('CameraService', () => {
       ['lf-l', true],
       ['lf-r', false],
     ]);
+  });
+
+  it('puts the upload state in status.json', async () => {
+    const upload = { uploaded: 3, pending: 1, problem: null, nextTryAt: null };
+    await run(make({ uploadStatus: () => upload }));
+    expect(status().upload).toEqual(upload);
   });
 
   it('puts the camera problems in status.json', async () => {

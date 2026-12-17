@@ -24,6 +24,7 @@ export interface CameraServiceDeps {
   /** Told about every real attempt, so the watch can see a camera that answers but gives no picture. */
   readonly onShot?: (camera: CameraName, ok: boolean) => void;
   readonly problems?: () => readonly unknown[];
+  readonly uploadStatus?: () => unknown;
 }
 
 interface Header {
@@ -307,6 +308,7 @@ export class CameraService {
       spoolBytes: this.spoolBytes,
       lastShotAt: this.lastShotAt,
       problems: this.d.problems?.() ?? [],
+      upload: this.d.uploadStatus?.() ?? null,
       cameras: Object.fromEntries(this.stats),
     };
     try {
