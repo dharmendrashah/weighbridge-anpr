@@ -121,6 +121,7 @@ interface Status {
   cameras: Record<string, { ok: number; missed: number }>;
   problems: unknown[];
   upload: unknown;
+  post: unknown;
 }
 const status = (): Status => JSON.parse(readFileSync(join(spool, 'status.json'), 'utf8')) as Status;
 const header = (cycle: string): { backendId: string } =>
@@ -211,6 +212,7 @@ describe('CameraService', () => {
     tail.push(ev('c1', 'detected', { backendId: '../etc/pass wd' }));
     await run(make());
     expect(header('c1').backendId).toBe('___etc_pass_wd');
+    expect(header('c1')).toMatchObject({ backendIdRaw: '../etc/pass wd' });
   });
 
   it('cleans a cycle id used as a folder name', async () => {
@@ -286,6 +288,12 @@ describe('CameraService', () => {
     const upload = { uploaded: 3, pending: 1, problem: null, nextTryAt: null };
     await run(make({ uploadStatus: () => upload }));
     expect(status().upload).toEqual(upload);
+  });
+
+  it('puts the post state in status.json', async () => {
+    const post = { posted: 2, failed: 0, uncertain: 0, waiting: 1, problem: null };
+    await run(make({ postStatus: () => post }));
+    expect(status().post).toEqual(post);
   });
 
   it('puts the camera problems in status.json', async () => {

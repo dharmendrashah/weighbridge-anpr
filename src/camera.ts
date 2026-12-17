@@ -8,6 +8,8 @@ import { maskSecrets, readCameraSettings, type CameraSettings } from './camera/s
 import { RtspProbe } from './camera/probe.js';
 import { CameraService } from './camera/service.js';
 import { GcsStore, readKeyFile } from './camera/gcs.js';
+import { HttpBackend } from './camera/backend.js';
+import { Poster } from './camera/poster.js';
 import { Uploader } from './camera/uploader.js';
 import { CameraWatch } from './camera/watch.js';
 import { WhatsAppNotify } from './camera/whatsapp.js';
@@ -20,6 +22,9 @@ const TICK_MS = 1000;
 const WATCH_EVERY_MS = 30_000;
 const PROBE_TIMEOUT_MS = 3000;
 const UPLOAD_TIMEOUT_MS = 60_000;
+const POST_TIMEOUT_MS = 30_000;
+const POST_SETTLE_MS = 60_000;
+const POST_ALERT_EVERY_MS = 1_800_000;
 
 const log = jsonLog(
   (line) => {
@@ -69,11 +74,34 @@ function uploaderFor(config: CameraSettings): Uploader | null {
   });
 }
 
+function posterFor(config: CameraSettings, notify: WhatsAppNotify | null): Poster | null {
+  if (config.backend === undefined || config.gcs === undefined) return null;
+  log('info', 'post_on', {});
+  return new Poster({
+    spoolDir: `${ROOT}/spool`,
+    backend: new HttpBackend({
+      url: config.backend.url,
+      token: config.backend.token,
+      timeoutMs: POST_TIMEOUT_MS,
+    }),
+    now: () => new Date(),
+    log,
+    bucket: config.gcs.bucket,
+    prefix: config.gcs.prefix,
+    timeZone: config.timeZone,
+    settleMs: POST_SETTLE_MS,
+    notify,
+    weighbridgeId: config.weighbridgeId,
+    alertEveryMs: POST_ALERT_EVERY_MS,
+  });
+}
+
 async function serve(config: CameraSettings): Promise<void> {
+  const whatsapp = config.whatsapp === null ? null : new WhatsAppNotify(config.whatsapp);
   const watch = new CameraWatch({
     cameras: config.cameras,
     probe: new RtspProbe(PROBE_TIMEOUT_MS),
-    notify: config.whatsapp === null ? null : new WhatsAppNotify(config.whatsapp),
+    notify: whatsapp,
     now: () => new Date(),
     log,
     weighbridgeId: config.weighbridgeId,
@@ -85,6 +113,7 @@ async function serve(config: CameraSettings): Promise<void> {
   });
   let watchedAt = 0;
   const uploader = uploaderFor(config);
+  const poster = uploader === null ? null : posterFor(config, whatsapp);
   const service = new CameraService({
     tail: new EventTail(config.ledgerPath, `${ROOT}/cursor.json`, () => new Date()),
     grabber: new FrameGrabber(new SpawnRunner(), config),
@@ -101,6 +130,7 @@ async function serve(config: CameraSettings): Promise<void> {
     },
     problems: () => watch.problems(),
     uploadStatus: () => uploader?.status() ?? null,
+    postStatus: () => poster?.status() ?? null,
   });
   await service.start();
   log('info', 'camera_started', { engine: config.engine, cameras: Object.keys(config.cameras) });
@@ -113,6 +143,7 @@ async function serve(config: CameraSettings): Promise<void> {
         });
       }
       void uploader?.tick();
+      void poster?.tick();
       await service.tick();
       await service.idle();
     } catch (error) {
@@ -122,6 +153,7 @@ async function serve(config: CameraSettings): Promise<void> {
   }
   await service.idle();
   await watch.flush();
+  await poster?.flush();
 }
 
 let said = '';

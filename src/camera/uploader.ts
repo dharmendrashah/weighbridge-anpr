@@ -44,7 +44,7 @@ interface Job {
 const PICTURE = /^(\d+)-[a-z]+-[\d.]+-\d+\.png$/;
 const DONE_DIR = 'uploaded';
 
-function dateParts(at: Date, timeZone: string): string {
+export function dateParts(at: Date, timeZone: string): string {
   const p = new Intl.DateTimeFormat('en-CA', {
     timeZone,
     year: 'numeric',

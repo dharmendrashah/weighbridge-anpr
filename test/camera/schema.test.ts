@@ -128,6 +128,37 @@ describe('readCameraSettings: cameras.gcs', () => {
   });
 });
 
+describe('readCameraSettings: cameras.backend', () => {
+  const gcs = { bucket: 'b', keyFile: '/k.json' };
+  const backend = { url: 'https://backend.example/api/tms/camera/add-images', token: 'tok' };
+
+  it('has no post unless cameras.backend is set', () => {
+    const r = readCameraSettings(on({ gcs }));
+    expect(r.kind === 'on' && r.config.backend).toBeUndefined();
+  });
+
+  it('takes the address and the token', () => {
+    const r = readCameraSettings(on({ gcs, backend }));
+    expect(r.kind === 'on' && r.config.backend).toEqual(backend);
+  });
+
+  it('needs the bucket, a full address and a token, and never repeats the token', () => {
+    for (const bad of [
+      { backend },
+      { gcs, backend: { ...backend, url: 'not a url' } },
+      { gcs, backend: { url: backend.url } },
+      { gcs, backend: { ...backend, extra: 1 } },
+    ]) {
+      expect(readCameraSettings(on(bad)).kind).toBe('error');
+    }
+    const r = readCameraSettings(
+      on({ gcs, backend: { ...backend, token: 'sekret-xyz', extra: 1 } }),
+    );
+    expect(r.kind).toBe('error');
+    expect(JSON.stringify(r)).not.toContain('sekret-xyz');
+  });
+});
+
 describe('cameraHost and maskSecrets', () => {
   it('gives the address in the url', () => {
     expect(cameraHost(URL1)).toBe('172.19.22.2');

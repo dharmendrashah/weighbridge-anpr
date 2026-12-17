@@ -12,42 +12,51 @@ function isTimeZone(name: string): boolean {
   }
 }
 
-const camerasSchema = z.strictObject({
-  enabled: z.boolean(),
-  cameras: z
-    .partialRecord(
-      z.enum(CAMERA_NAMES),
-      z.strictObject({
-        url: z.string().refine((u) => u.startsWith('rtsp://'), 'must start with rtsp://'),
-      }),
-    )
-    .default({}),
-  /** `auto` tries the Jetson hardware decoder (GStreamer) and falls back to ffmpeg for that shot. */
-  engine: z.enum(['auto', 'gst', 'ffmpeg']).default('auto'),
-  skipFrames: z.number().int().min(0).default(8),
-  captureTimeoutMs: posInt.default(10_000),
-  minFrameBytes: posInt.default(1_000_000),
-  spoolMaxMb: posInt.default(15_360),
-  spoolMaxHours: posInt.default(72),
-  /** Pictures go to this bucket. Missing: they stay in the spool. */
-  gcs: z
-    .strictObject({
-      bucket: z.string().min(1),
-      /** Path of the service-account key file inside the container, for example `/app/config/gcs-key.json`. */
-      keyFile: z.string().min(1),
-      prefix: z
-        .string()
-        .regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/, 'letters, digits, - and _ only')
-        .default('vehicle-cycles'),
-    })
-    .optional(),
-  /** The calendar date in the object name is the date in this zone. */
-  timeZone: z
-    .string()
-    .refine(isTimeZone, 'not a time zone name such as Asia/Muscat')
-    .default('Asia/Muscat'),
-  uploadConcurrency: posInt.default(4),
-});
+const camerasSchema = z
+  .strictObject({
+    enabled: z.boolean(),
+    cameras: z
+      .partialRecord(
+        z.enum(CAMERA_NAMES),
+        z.strictObject({
+          url: z.string().refine((u) => u.startsWith('rtsp://'), 'must start with rtsp://'),
+        }),
+      )
+      .default({}),
+    /** `auto` tries the Jetson hardware decoder (GStreamer) and falls back to ffmpeg for that shot. */
+    engine: z.enum(['auto', 'gst', 'ffmpeg']).default('auto'),
+    skipFrames: z.number().int().min(0).default(8),
+    captureTimeoutMs: posInt.default(10_000),
+    minFrameBytes: posInt.default(1_000_000),
+    spoolMaxMb: posInt.default(15_360),
+    spoolMaxHours: posInt.default(72),
+    /** Pictures go to this bucket. Missing: they stay in the spool. */
+    gcs: z
+      .strictObject({
+        bucket: z.string().min(1),
+        /** Path of the service-account key file inside the container, for example `/app/config/gcs-key.json`. */
+        keyFile: z.string().min(1),
+        prefix: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/, 'letters, digits, - and _ only')
+          .default('vehicle-cycles'),
+      })
+      .optional(),
+    /** The calendar date in the object name is the date in this zone. */
+    timeZone: z
+      .string()
+      .refine(isTimeZone, 'not a time zone name such as Asia/Muscat')
+      .default('Asia/Muscat'),
+    uploadConcurrency: posInt.default(4),
+    /** Where the picture names are posted once a cycle is done. Needs `gcs`. */
+    backend: z
+      .strictObject({ url: z.url({ protocol: /^https?$/ }), token: z.string().min(1) })
+      .optional(),
+  })
+  .refine((c) => c.backend === undefined || c.gcs !== undefined, {
+    path: ['backend'],
+    error: 'needs cameras.gcs (the names it posts are the uploaded pictures)',
+  });
 
 const whatsappSchema = z.strictObject({
   gatewayUrl: z.url({ protocol: /^https?$/ }),

@@ -25,11 +25,14 @@ export interface CameraServiceDeps {
   readonly onShot?: (camera: CameraName, ok: boolean) => void;
   readonly problems?: () => readonly unknown[];
   readonly uploadStatus?: () => unknown;
+  readonly postStatus?: () => unknown;
 }
 
 interface Header {
   cycleId: string;
   backendId: string;
+  /** The id as ANPR sent it; `backendId` is the cleaned form used in file and folder names. */
+  backendIdRaw?: string;
   side: Side;
   lateOf: string | null;
   firstTs: string;
@@ -162,6 +165,7 @@ export class CameraService {
     header ??= {
       cycleId: e.cycleId,
       backendId,
+      ...(e.backendId === null ? {} : { backendIdRaw: e.backendId }),
       side: e.side,
       lateOf: e.lateOf,
       firstTs: e.ts.toISOString(),
@@ -309,6 +313,7 @@ export class CameraService {
       lastShotAt: this.lastShotAt,
       problems: this.d.problems?.() ?? [],
       upload: this.d.uploadStatus?.() ?? null,
+      post: this.d.postStatus?.() ?? null,
       cameras: Object.fromEntries(this.stats),
     };
     try {
