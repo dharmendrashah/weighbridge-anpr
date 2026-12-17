@@ -56,6 +56,8 @@ describe('the daily report', () => {
     expect(state.mails).toHaveLength(1);
     expect(state.mails[0]?.subject).toContain('WB-T 2026-12-15');
     expect(state.mails[0]?.attachment.name).toBe('WB-T-2026-12-15.csv');
+    expect(state.mails[0]?.html).toContain('WB-T');
+    expect(state.mails[0]?.html).toContain('2026-12-15');
     expect(state.sent).toBe('2026-12-15');
   });
 

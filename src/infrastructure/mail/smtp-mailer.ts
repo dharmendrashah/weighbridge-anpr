@@ -47,6 +47,7 @@ export class SmtpMailer {
         to: [...this.route.to],
         subject: mail.subject,
         text: mail.text,
+        ...(mail.html === undefined ? {} : { html: mail.html }),
         attachments: [
           {
             filename: mail.attachment.name,

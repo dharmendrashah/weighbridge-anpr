@@ -142,6 +142,8 @@ export interface Mail {
   readonly subject: string;
   readonly text: string;
   readonly attachment: { readonly name: string; readonly content: string };
+  /** The same day as a picture, for mail programs that show HTML. */
+  readonly html?: string;
 }
 
 /** The day as an email: the totals one per line, then each truck that needs a look, and the CSV. */

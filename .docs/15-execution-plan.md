@@ -63,6 +63,7 @@ relay guard is in 03 §5 and 02 §3.
 | RC3  | 0.11.0  | Daily report email (18 §7.8)     | remove `ledger.report`, then revert the image        | `ledger.report` (optional)      |
 | RC4  | 0.12.0  | Read-only page (18 §7.9)         | remove `ledger.page`, then revert the image          | `ledger.page` (optional)        |
 | RC5  | 0.14.0  | Missed / not admitted (18 §7.10) | revert the image (no config)                         | none                            |
+| RC6  | 0.15.0  | Daily email picture (18 §7.11)   | revert the image (no config)                         | none                            |
 | R4   | n/a     | Commissioning, then booms on     | by the owner, per site                               | config only                     |
 
 Order of work: **site checks of §6 now (no code), R0, W, R1, then a gate, then R2,

@@ -6,6 +6,7 @@ import { RecordingLogger } from '../fakes/fakes.js';
 const mail = {
   subject: 'WB02 2026-12-16: 1 of 6 weighed trucks differ (16.7%)',
   text: 'Trucks weighed: 6',
+  html: '<p>Trucks weighed: <b>6</b></p>',
   attachment: { name: 'WB02-2026-12-16.csv', content: 'a,b\n1,2' },
 };
 
@@ -24,12 +25,14 @@ describe('the SMTP mailer', () => {
       to: { address: string }[];
       subject: string;
       text: string;
+      html: string;
       attachments: { filename: string; content: string }[];
     };
     expect(message.from.address).toBe('tms@example.test');
     expect(message.to.map((t) => t.address)).toEqual(['a@example.test', 'b@example.test']);
     expect(message.subject).toBe(mail.subject);
     expect(message.text).toBe(mail.text);
+    expect(message.html).toBe(mail.html);
     expect(message.attachments).toEqual([
       expect.objectContaining({ filename: 'WB02-2026-12-16.csv', content: 'a,b\n1,2' }),
     ]);

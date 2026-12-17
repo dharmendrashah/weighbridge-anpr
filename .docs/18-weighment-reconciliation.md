@@ -1,6 +1,6 @@
 # 18. Scan-match reconciliation and the owner view
 
-**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). The read-only page is built (0.12.0, §7.9). Missed and not admitted trucks are counted (0.14.0, §7.10). Stages 3 to 5 not built.** Reviewed by eight
+**Status: DRAFT v2 for owner approval (2026-12-16). Stage 0 built (0.8.0). Stage 1, the event file, built (0.9.0, off by default, §7.6). Stage 2, the report (CSV and WhatsApp digest), built (0.10.0, §7.7). The daily report email is built (0.11.0, §7.8). The read-only page is built (0.12.0, §7.9). Missed and not admitted trucks are counted (0.14.0, §7.10). The daily email has a picture (0.15.0, §7.11). Stages 3 to 5 not built.** Reviewed by eight
 read-only reviewers (design, zoom-out, structure, readiness, code facts, ideas,
 style, plain-reading); their findings are folded in (§17). v2 adds the owner's
 answers of the same day: the kiosk echoes our plate, a pass is one vehicle, ANPR
@@ -386,6 +386,24 @@ the kiosk. The kiosk reports the weighing and the controller has no cycle for it
 - **Not covered:** a callback that never reached the controller (it was down), a placeholder
   plate that was refused (it cannot agree with the kiosk number, so it shows as missed), and the
   exit boom for a missed truck once booms are on (nothing opens it, it needs an operator).
+
+### 7.11 The picture in the daily email, as built (0.15.0)
+
+The daily email now also has an HTML body, so a person who does not read tables can see the day. The
+plain text body and the CSV stay as they were, for programs that show only text.
+
+- **One weighbridge, one day.** Each Jetson builds it from its own event file and sends its own
+  email, so every weighbridge gets its own picture. No new config key.
+- **Content, in plain words:** a success score (smiley, percentage, stars, ten little trucks), a
+  coloured bar of what happened to every truck, night against day, a short story and what the
+  colours mean.
+- **Success** = trucks whose scan was the same, out of every truck the kiosk weighed or that was
+  missed, not admitted, left early or failed. A refused callback is not a truck and is not counted.
+- **Night** is 18:00 to 06:00 site time and **day** is 06:00 to 18:00. Night and day are compared
+  only when each has **10 trucks**. Otherwise the picture says there are too few to say. A gap of
+  **15 points** or more is called worse.
+- **Email-safe:** tables and inline styles only. No script, no link, no image and no web font.
+- **Not built:** the same picture on the page.
 
 ## 8. Architecture, deploy and rollback
 
