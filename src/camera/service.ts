@@ -19,6 +19,11 @@ export interface CameraServiceDeps {
   /** How many cameras are read at the same time. */
   readonly concurrency: number;
   readonly log: Log;
+  /** True while the watch says a camera is not answering: no picture is tried from it. */
+  readonly isDown?: (camera: CameraName) => boolean;
+  /** Told about every real attempt, so the watch can see a camera that answers but gives no picture. */
+  readonly onShot?: (camera: CameraName, ok: boolean) => void;
+  readonly problems?: () => readonly unknown[];
 }
 
 interface Header {
@@ -190,8 +195,16 @@ export class CameraService {
       const ip = cameraHost(camera.url);
       const out = join(folder, `${seq}-${shot.event}-${ip}-${unix}.png`);
       this.launch(async () => {
+        if (this.d.isDown?.(shot.camera) === true) {
+          this.record(shot.camera, ip, header.cycleId, shot.event, {
+            ok: false,
+            reason: 'camera_down',
+          });
+          return;
+        }
         const r = await this.d.grabber.grab(camera.url, out);
         this.record(shot.camera, ip, header.cycleId, shot.event, r);
+        this.d.onShot?.(shot.camera, r.ok);
       });
     }
   }
@@ -293,6 +306,7 @@ export class CameraService {
       cycles: this.cycles,
       spoolBytes: this.spoolBytes,
       lastShotAt: this.lastShotAt,
+      problems: this.d.problems?.() ?? [],
       cameras: Object.fromEntries(this.stats),
     };
     try {

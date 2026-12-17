@@ -61,6 +61,37 @@ describe('readCameraSettings', () => {
   });
 });
 
+describe('readCameraSettings: site name and WhatsApp (the controller watchman block)', () => {
+  const wa = {
+    gatewayUrl: 'https://gw.example/send',
+    contentSid: 'HX1',
+    phoneNumbers: ['+96800000000'],
+  };
+
+  it('takes the weighbridge name and the watchman WhatsApp block', () => {
+    const r = readCameraSettings({
+      ...(on() as object),
+      weighbridgeId: 'WB01',
+      watchman: { whatsapp: wa },
+    });
+    expect(r.kind === 'on' && r.config.weighbridgeId).toBe('WB01');
+    expect(r.kind === 'on' && r.config.whatsapp).toEqual({ ...wa, timeoutMs: 10_000 });
+  });
+
+  it('has no WhatsApp when the block is missing, null or wrong, and does not stop the cameras', () => {
+    for (const watchman of [undefined, {}, { whatsapp: null }, { whatsapp: { gatewayUrl: 'x' } }]) {
+      const r = readCameraSettings({ ...(on() as object), watchman });
+      expect(r.kind).toBe('on');
+      expect(r.kind === 'on' && r.config.whatsapp).toBeNull();
+    }
+  });
+
+  it('uses a plain name when the weighbridge name is missing', () => {
+    const r = readCameraSettings(on());
+    expect(r.kind === 'on' && r.config.weighbridgeId).toBe('WB');
+  });
+});
+
 describe('cameraHost and maskSecrets', () => {
   it('gives the address in the url', () => {
     expect(cameraHost(URL1)).toBe('172.19.22.2');

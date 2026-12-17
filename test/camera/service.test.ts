@@ -90,19 +90,18 @@ const log: Log = (_level, event, fields = {}) => {
   logs.push({ event, fields });
 };
 
-const make = (
-  o: { cameras?: CameraServiceDeps['cameras']; spoolMaxMb?: number; spoolMaxHours?: number } = {},
-): CameraService =>
+const make = (o: Partial<CameraServiceDeps> = {}): CameraService =>
   new CameraService({
     tail,
     grabber,
     now: () => now,
     spoolDir: spool,
-    cameras: o.cameras ?? ALL,
-    spoolMaxMb: o.spoolMaxMb ?? 15_360,
-    spoolMaxHours: o.spoolMaxHours ?? 72,
+    cameras: ALL,
+    spoolMaxMb: 15_360,
+    spoolMaxHours: 72,
     concurrency: 6,
     log,
+    ...o,
   });
 
 const run = async (s: CameraService): Promise<void> => {
@@ -120,6 +119,7 @@ interface Status {
   spoolBytes: number;
   updatedAt: string;
   cameras: Record<string, { ok: number; missed: number }>;
+  problems: unknown[];
 }
 const status = (): Status => JSON.parse(readFileSync(join(spool, 'status.json'), 'utf8')) as Status;
 const header = (cycle: string): { backendId: string } =>
@@ -253,6 +253,43 @@ describe('CameraService', () => {
     expect(JSON.stringify(status())).not.toContain('s3cret');
     expect(status().cameras['lf-r']).toMatchObject({ ok: 0, missed: 1 });
     expect(status().cameras['lf-l']).toMatchObject({ ok: 1, missed: 0 });
+  });
+
+  it('does not try a camera that the watch says is down, and the others carry on (CM-N1)', async () => {
+    tail.push(ev('c1', 'detected'));
+    const shots: [string, boolean][] = [];
+    const s = make({ isDown: (c) => c === 'lf-r', onShot: (c, ok) => shots.push([c, ok]) });
+    await run(s);
+    expect(files('c1')).toEqual([`1-detected-172.19.22.2-${unix}.png`]);
+    expect(grabber.calls.some((u) => u.includes('172.19.22.3'))).toBe(false);
+    expect(logs.find((l) => l.event === 'shot_missed')?.fields).toMatchObject({
+      camera: 'lf-r',
+      reason: 'camera_down',
+    });
+    expect(shots).toEqual([['lf-l', true]]);
+    expect(status().cameras['lf-r']).toMatchObject({ ok: 0, missed: 1 });
+  });
+
+  it('tells the watch about every real attempt, good or bad', async () => {
+    grabber.failHosts.add('172.19.22.3');
+    tail.push(ev('c1', 'detected'));
+    const shots: [string, boolean][] = [];
+    await run(make({ onShot: (c, ok) => shots.push([c, ok]) }));
+    expect(shots.sort()).toEqual([
+      ['lf-l', true],
+      ['lf-r', false],
+    ]);
+  });
+
+  it('puts the camera problems in status.json', async () => {
+    const problem = {
+      camera: 'lf-r',
+      ip: '172.19.22.3',
+      kind: 'silent',
+      since: NOW.toISOString(),
+    } as const;
+    await run(make({ problems: () => [problem] }));
+    expect(status().problems).toEqual([problem]);
   });
 
   it('never runs more than 6 captures at a time (CM-N29)', async () => {

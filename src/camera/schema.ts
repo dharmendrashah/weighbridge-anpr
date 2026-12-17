@@ -22,7 +22,19 @@ const camerasSchema = z.strictObject({
   spoolMaxHours: posInt.default(72),
 });
 
-export type CameraSettings = z.infer<typeof camerasSchema> & { readonly ledgerPath: string };
+const whatsappSchema = z.strictObject({
+  gatewayUrl: z.url({ protocol: /^https?$/ }),
+  contentSid: z.string().min(1),
+  phoneNumbers: z.array(z.string()).min(1),
+  timeoutMs: posInt.default(10_000),
+});
+
+export type CameraSettings = z.infer<typeof camerasSchema> & {
+  readonly ledgerPath: string;
+  readonly weighbridgeId: string;
+  /** The controller's `watchman.whatsapp` block, if it has one. */
+  readonly whatsapp: z.infer<typeof whatsappSchema> | null;
+};
 
 export type Settings =
   | { readonly kind: 'off' }
@@ -67,5 +79,16 @@ export function readCameraSettings(root: unknown): Settings {
       message: 'cameras needs ledger.enabled: true (the events come from the ledger)',
     };
   }
-  return { kind: 'on', config: { ...parsed.data, ledgerPath: ledger.path } };
+  const top = root as { weighbridgeId?: unknown; watchman?: { whatsapp?: unknown } | null } | null;
+  const whatsapp = whatsappSchema.safeParse(top?.watchman?.whatsapp);
+  const weighbridgeId = typeof top?.weighbridgeId === 'string' ? top.weighbridgeId : 'WB';
+  return {
+    kind: 'on',
+    config: {
+      ...parsed.data,
+      ledgerPath: ledger.path,
+      weighbridgeId,
+      whatsapp: whatsapp.success ? whatsapp.data : null,
+    },
+  };
 }
