@@ -234,7 +234,7 @@ export class CameraService {
         camera,
         ip,
         cycleId,
-        event,
+        shot: event,
         engine: r.engine,
         bytes: r.bytes,
       });
@@ -242,7 +242,7 @@ export class CameraService {
       s.missed += 1;
       s.lastError = maskSecrets(r.reason);
       this.missed += 1;
-      this.d.log('warn', 'shot_missed', { camera, ip, cycleId, event, reason: s.lastError });
+      this.d.log('warn', 'shot_missed', { camera, ip, cycleId, shot: event, reason: s.lastError });
     }
   }
 

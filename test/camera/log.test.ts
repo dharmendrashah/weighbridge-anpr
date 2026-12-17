@@ -29,4 +29,21 @@ describe('jsonLog', () => {
     expect(lines[0]).not.toContain('s3cret');
     expect(lines[0]).toContain('admin:***@');
   });
+
+  it('a field can never replace the event name, level or time', () => {
+    const lines: string[] = [];
+    jsonLog(
+      (l) => lines.push(l),
+      () => new Date('2026-12-17T10:00:00Z'),
+    )('info', 'shot_taken', {
+      event: 'exited',
+      level: 'error',
+      ts: 'x',
+    });
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+      event: 'shot_taken',
+      level: 'info',
+      ts: '2026-12-17T10:00:00.000Z',
+    });
+  });
 });

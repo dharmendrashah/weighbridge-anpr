@@ -10,11 +10,11 @@ export type Log = (
 export function jsonLog(write: (line: string) => void, now: () => Date): Log {
   return (level, event, fields = {}) => {
     const line = JSON.stringify({
+      ...fields,
       ts: now().toISOString(),
       level,
       svc: 'wb-camera',
       event,
-      ...fields,
     });
     write(maskSecrets(line));
   };

@@ -243,7 +243,12 @@ describe('CameraService', () => {
     await run(make());
     expect(files('c1')).toEqual([`1-detected-172.19.22.2-${unix}.png`]);
     const miss = logs.find((l) => l.event === 'shot_missed');
-    expect(miss?.fields).toMatchObject({ camera: 'lf-r', ip: '172.19.22.3', cycleId: 'c1' });
+    expect(miss?.fields).toMatchObject({
+      camera: 'lf-r',
+      ip: '172.19.22.3',
+      cycleId: 'c1',
+      shot: 'detected',
+    });
     expect(JSON.stringify(logs)).not.toContain('s3cret');
     expect(JSON.stringify(status())).not.toContain('s3cret');
     expect(status().cameras['lf-r']).toMatchObject({ ok: 0, missed: 1 });
