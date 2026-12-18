@@ -19,4 +19,7 @@ export const LEDGER_EVENTS: ReadonlySet<string> = new Set([
   'admission_rejected',
   'operator_action',
   'operator_forced',
+  'anpr_unconfirmed',
+  'backend_unreachable',
+  'backend_reachable',
 ]);

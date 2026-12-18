@@ -55,10 +55,11 @@ export async function runChecker(args: CheckerArgs, d: CheckerDeps): Promise<num
         ? localDay(new Date(d.now.getTime() - DAY_MS).toISOString(), d.timeZone)
         : args.day;
   const { events, skipped } = parseEvents(await d.readText());
-  const { visits, orphans } = buildDay(events);
+  const { visits, orphans, outages } = buildDay(events);
   const report = dayReport({
     visits,
     orphans,
+    outages,
     day,
     timeZone: d.timeZone,
     weighbridgeId: d.weighbridgeId,

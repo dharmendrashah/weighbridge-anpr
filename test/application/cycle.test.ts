@@ -123,16 +123,39 @@ describe('aborts', () => {
     expect(h.barrier.opens).toEqual(['LEFT']);
   });
 
-  it('vehicle left before positioned (only after a sensor was seen high)', async () => {
+  it('vehicle left before positioned (only after the middle sensor was seen high)', async () => {
     const h = createHarness();
     await accepted(h);
     await h.clock.advance(10_000);
     expect(h.coordinator.hasActiveCycle()).toBe(true);
-    h.sensors.set('low', 'high', 'low');
+    h.sensors.set('high', 'low', 'low');
     await h.clock.advance(500);
     h.sensors.empty();
     await h.idle();
     expect(h.logger.find('cycle_aborted')?.fields).toMatchObject({ reason: 'vehicle_left' });
+  });
+
+  it('vehicle left before positioned (the exit end was seen high)', async () => {
+    const h = createHarness();
+    await accepted(h);
+    h.sensors.set('low', 'low', 'high');
+    await h.clock.advance(500);
+    h.sensors.empty();
+    await h.idle();
+    expect(h.logger.find('cycle_aborted')?.fields).toMatchObject({ reason: 'vehicle_left' });
+  });
+
+  it('a truck seen only on the entry end that goes dark for a while is still coming', async () => {
+    const h = createHarness();
+    await accepted(h);
+    h.sensors.set('low', 'high', 'low');
+    await h.clock.advance(500);
+    h.sensors.empty();
+    await h.clock.advance(10_000);
+    expect(h.coordinator.activeInfo()?.state).toBe('AWAITING_POSITION');
+    h.sensors.set('high', 'low', 'low');
+    await h.clock.advance(5500);
+    expect(h.coordinator.activeInfo()?.state).toBe('AWAITING_WEIGHMENT');
   });
 
   it('kiosk unreachable after all attempts, and the number is not remembered as recent', async () => {

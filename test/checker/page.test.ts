@@ -153,3 +153,51 @@ describe('the day page', () => {
     expect(html).toContain('&lt;script&gt;');
   });
 });
+
+describe('the day page, backend groups and outage hours', () => {
+  const backendOrphan = (kind: Orphan['kind'], cause: string): Orphan => ({
+    ...orphan,
+    kind,
+    cause,
+    vehicleNo: '4411AB',
+  });
+  const render = (orphans: Orphan[], outages = [] as { from: string; to: string | null }[]) =>
+    renderDayPage(
+      dayReport({
+        visits: [visit({ verdict: 'SAME' })],
+        orphans,
+        outages,
+        day: '2026-12-16',
+        timeZone: 'Asia/Muscat',
+        weighbridgeId: 'WB02',
+      }),
+      { only: null, prev: '2026-12-15', next: null },
+    );
+
+  it('shows the backend groups as metrics and as rows', () => {
+    const html = render([
+      backendOrphan('NOT_FOUND', 'backend_not_found'),
+      backendOrphan('BACKEND_ERROR', 'backend_error'),
+    ]);
+    expect(html).toContain('Backend did not find');
+    expect(html).toContain('Backend gave no answer');
+    expect(html).toContain('1 of 3 (33.3%)');
+    expect(html).toContain('<td>backend_not_found</td>');
+  });
+
+  it('gives both success numbers and the outage hours', () => {
+    const html = render(
+      [{ ...orphan, kind: 'MISSED', cause: 'not_detected' }],
+      [{ from: '2026-12-16T06:50:00Z', to: '2026-12-16T08:00:00Z' }],
+    );
+    expect(html).toContain('Success');
+    expect(html).toContain('1 of 2 trucks (50%)');
+    expect(html).toContain('Without the hours the backend could not be reached');
+    expect(html).toContain('1 of 1 (100%)');
+    expect(html).toContain('10:50 to 12:00');
+  });
+
+  it('shows no outage lines when there was none', () => {
+    expect(render([])).not.toContain('could not be reached');
+  });
+});

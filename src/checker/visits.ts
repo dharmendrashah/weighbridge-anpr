@@ -32,10 +32,13 @@ export interface Visit {
  * What a kiosk weighing with no cycle was:
  * - MISSED: ANPR sent no plate for that truck around then.
  * - NOT_ADMITTED: ANPR did send it and the controller did not start a cycle.
+ * - NOT_FOUND: ANPR read the plate and the backend said it knows no such vehicle.
+ * - BACKEND_ERROR: ANPR read the plate and the backend gave no usable answer.
  * - NO_CYCLE: from before the controller recorded ANPR sightings, so the cause is not known.
  * - REFUSED: a failed weighing, or a callback for a truck that had a cycle.
  */
-export type OrphanKind = 'MISSED' | 'NOT_ADMITTED' | 'NO_CYCLE' | 'REFUSED';
+export type OrphanKind =
+  'MISSED' | 'NOT_ADMITTED' | 'NOT_FOUND' | 'BACKEND_ERROR' | 'NO_CYCLE' | 'REFUSED';
 
 /** A callback the controller refused with no visit to put it in. */
 export interface Orphan {
@@ -47,11 +50,17 @@ export interface Orphan {
   readonly backendId: string | null;
   readonly kind: OrphanKind;
   /**
-   * `not_detected` for MISSED. For NOT_ADMITTED the refusal reason, written as
+   * `not_detected` for MISSED, `backend_not_found` or `backend_error` for the backend groups. For NOT_ADMITTED the refusal reason, written as
    * `position_sensor_fault (reason)` when a sensor reading caused it. Else the callback's `why`.
    */
   readonly cause: string;
   readonly flags: readonly string[];
+}
+
+/** A stretch when the controller could not reach the backend. `to` is null while it goes on. */
+export interface Outage {
+  readonly from: string;
+  readonly to: string | null;
 }
 
 /** From 0.14.0 the event file holds `admission_rejected`, so a sighting can be looked for. */
@@ -78,6 +87,8 @@ interface Sighting {
   readonly ms: number;
   readonly plate: string;
   readonly reason: string | null;
+  /** Set for a read the backend did not confirm: no cycle could start from it. */
+  readonly backend: 'not_found' | 'error' | null;
 }
 type RawOrphan = Omit<Orphan, 'kind' | 'cause' | 'flags'>;
 
@@ -121,7 +132,11 @@ function classify(
     let cause = o.why;
     if (o.outcome !== 'pass' || HAD_A_CYCLE.has(o.why)) kind = 'REFUSED';
     else if (recordedFromMs === null || ms < recordedFromMs) kind = 'NO_CYCLE';
-    else if (near.length > 0) {
+    else if (near.length > 0 && near.every((s) => s.backend !== null)) {
+      const error = near.some((s) => s.backend === 'error');
+      kind = error ? 'BACKEND_ERROR' : 'NOT_FOUND';
+      cause = error ? 'backend_error' : 'backend_not_found';
+    } else if (near.length > 0) {
       kind = 'NOT_ADMITTED';
       const reason = near.find((s) => s.reason !== null)?.reason ?? o.why;
       cause = SENSOR_REASONS.has(reason) ? `${SENSOR_FAULT} (${reason})` : reason;
@@ -174,7 +189,16 @@ export function parseEvents(content: string): { events: LedgerEvent[]; skipped: 
 type Building = { -readonly [K in Exclude<keyof Visit, 'flags'>]: Visit[K] } & { flags: string[] };
 
 /** The events in file order, as the controller wrote them. */
-export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orphans: Orphan[] } {
+export function buildDay(events: readonly LedgerEvent[]): {
+  visits: Visit[];
+  orphans: Orphan[];
+  outages: Outage[];
+} {
+  const outages: { from: string; to: string | null }[] = [];
+  const closeOutage = (ts: string): void => {
+    const last = outages.at(-1);
+    if (last?.to === null) last.to = ts;
+  };
   const visits = new Map<string, Building>();
   const open = new Set<string>();
   const rawOrphans: RawOrphan[] = [];
@@ -187,6 +211,12 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
   const settle = (visit: Building, f: Readonly<Record<string, unknown>>): void => {
     const scan = text(f.scan);
     visit.verdict = scan !== null && PASS_RESULTS.has(scan) ? (scan as Verdict) : 'NO_EXPECTED_ID';
+    // Another backend record of the same truck (digits only, or with letters) is not a swap.
+    const scannedNo = text(f.vehicleNo);
+    if (visit.verdict === 'DIFFERENT' && scannedNo !== null && samePlate(visit.plate, scannedNo)) {
+      visit.verdict = 'SAME';
+      flag(visit, 'duplicate_record');
+    }
     visit.why = null;
     visit.scannedBackendId = text(f.backendId);
     visit.weight = text(f.weight);
@@ -209,17 +239,39 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
           }
         }
         open.clear();
+        closeOutage(ts);
         break;
       }
+      case 'backend_unreachable':
+        if (outages.at(-1)?.to === null) break;
+        outages.push({ from: text(f.since) ?? ts, to: null });
+        break;
+      case 'backend_reachable':
+        closeOutage(ts);
+        break;
       case 'admission_rejected':
         sightings.push({
           ms: Date.parse(ts),
           plate: text(f.vehicleNumber) ?? '',
           reason: text(f.reason),
+          backend: null,
+        });
+        break;
+      case 'anpr_unconfirmed':
+        sightings.push({
+          ms: Date.parse(ts),
+          plate: text(f.vehicleNumber) ?? '',
+          reason: null,
+          backend: f.result === 'error' ? 'error' : 'not_found',
         });
         break;
       case 'cycle_started':
-        sightings.push({ ms: Date.parse(ts), plate: text(f.vehicleNumber) ?? '', reason: null });
+        sightings.push({
+          ms: Date.parse(ts),
+          plate: text(f.vehicleNumber) ?? '',
+          reason: null,
+          backend: null,
+        });
         if (cycleId === null) break;
         visits.set(cycleId, {
           cycleId,
@@ -245,8 +297,8 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
         const original = text(f.lateOf);
         const late = original === null ? undefined : visits.get(original);
         if (late === undefined) break;
-        settle(late, f);
         flag(late, 'late_pass');
+        settle(late, f);
         break;
       }
       case 'cycle_completed':
@@ -292,5 +344,9 @@ export function buildDay(events: readonly LedgerEvent[]): { visits: Visit[]; orp
         break;
     }
   }
-  return { visits: [...visits.values()], orphans: classify(rawOrphans, sightings, recordedFromMs) };
+  return {
+    visits: [...visits.values()],
+    orphans: classify(rawOrphans, sightings, recordedFromMs),
+    outages,
+  };
 }

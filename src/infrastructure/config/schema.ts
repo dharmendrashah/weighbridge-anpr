@@ -173,6 +173,18 @@ const ledgerSchema = z.strictObject({
     .strictObject({ token: z.string().min(16).optional() })
     .nullable()
     .default(null),
+  /**
+   * Off unless set. Every `intervalS` the controller asks the backend for `url` and writes
+   * `backend_unreachable` / `backend_reachable`, so the report can name the outage hours.
+   */
+  backendProbe: z
+    .strictObject({
+      url: z.url({ protocol: /^https?$/ }),
+      intervalS: z.number().int().min(10).default(60),
+      timeoutMs: posInt.default(5000),
+    })
+    .nullable()
+    .default(null),
 });
 
 export const configSchema = z
@@ -241,8 +253,14 @@ export const configSchema = z
         if (c.led[side] === undefined) issue(['led', side], 'required when led.enabled is true');
       }
     }
-    if ((c.ledger.report !== null || c.ledger.page !== null) && !c.ledger.enabled) {
-      issue(['ledger', 'enabled'], 'must be true when ledger.report or ledger.page is set');
+    if (
+      (c.ledger.report !== null || c.ledger.page !== null || c.ledger.backendProbe !== null) &&
+      !c.ledger.enabled
+    ) {
+      issue(
+        ['ledger', 'enabled'],
+        'must be true when ledger.report, ledger.page or ledger.backendProbe is set',
+      );
     }
     const w = c.watchman;
     if (w.noVehicleAfterS !== 0 && w.noVehicleAfterS < 600) {

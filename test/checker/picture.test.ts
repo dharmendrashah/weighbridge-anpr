@@ -30,11 +30,16 @@ const orphan = (kind: Orphan['kind'], cause = 'not_detected', ts = NIGHT): Orpha
   cause,
   flags: [],
 });
-const picture = (visits: Visit[], orphans: Orphan[] = []) =>
+const picture = (
+  visits: Visit[],
+  orphans: Orphan[] = [],
+  outages: { from: string; to: string | null }[] = [],
+) =>
   dayPicture(
     dayReport({
       visits,
       orphans,
+      outages,
       day: '2026-12-16',
       timeZone: 'Asia/Muscat',
       weighbridgeId: 'WB02',
@@ -68,6 +73,32 @@ describe('the picture for the daily email', () => {
     }
     expect(html).toContain('Missed: <b>1</b>');
     expect(html).toContain('Great: <b>2</b>');
+  });
+
+  it('shows the trucks the backend did not confirm as their own groups', () => {
+    const html = picture(same(2), [
+      orphan('NOT_FOUND', 'backend_not_found'),
+      orphan('BACKEND_ERROR', 'backend_error'),
+    ]);
+    expect(html).toContain('Backend did not find: <b>1</b>');
+    expect(html).toContain('Backend gave no answer: <b>1</b>');
+  });
+
+  it('shows the score without the outage hours beside the one for every truck', () => {
+    const html = picture(
+      same(2),
+      [orphan('MISSED', 'not_detected', '2026-12-16T18:30:00.000Z')],
+      [{ from: '2026-12-16T18:00:00.000Z', to: '2026-12-16T19:00:00.000Z' }],
+    );
+    expect(html).toContain('67%');
+    expect(html).toContain('2 of 3 trucks went great');
+    expect(html).toContain('Without the hours the backend could not be reached');
+    expect(html).toContain('100%');
+    expect(html).toContain('22:00 to 23:00');
+  });
+
+  it('shows no outage note when the backend was always reachable', () => {
+    expect(picture(same(2))).not.toContain('could not be reached');
   });
 
   it('does not count a refused callback as a truck', () => {

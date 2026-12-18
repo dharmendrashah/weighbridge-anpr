@@ -25,10 +25,11 @@ export async function dayMail(
   d: Pick<DailyDeps, 'readText' | 'timeZone' | 'weighbridgeId'> & { readonly clock?: Date },
   day: string,
 ): Promise<Mail> {
-  const { visits, orphans } = buildDay(parseEvents(await d.readText()).events);
+  const { visits, orphans, outages } = buildDay(parseEvents(await d.readText()).events);
   const report = dayReport({
     visits,
     orphans,
+    outages,
     day,
     timeZone: d.timeZone,
     weighbridgeId: d.weighbridgeId,

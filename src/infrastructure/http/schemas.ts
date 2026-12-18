@@ -9,6 +9,13 @@ export const vehicleRequestSchema = z.object({
   backendVehicleNumber: z.unknown().optional(),
 });
 
+/** A read the backend did not confirm: no vehicle record exists, so there is nothing to start. */
+export const unconfirmedRequestSchema = z.object({
+  vehicleNumber: z.string(),
+  side: z.enum(SIDES),
+  result: z.enum(['not_found', 'error']),
+});
+
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 
 export const vehiclePassSchema = z.object({

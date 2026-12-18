@@ -148,6 +148,7 @@ export class CycleWorkflow {
     cycle.deadline = { kind: 'position', atMs: startedAt + cfg.positionTimeoutS * 1000 };
     const positioned = this.stableFor(cfg.positionStableMs);
     const gone = this.stableFor(cfg.clearStableMs);
+    let risen = false;
     let armed = false;
     for (;;) {
       const stop = this.stopReason(cycle);
@@ -164,9 +165,13 @@ export class CycleWorkflow {
         logPhase(log, traceOf(cycle), 'positioned');
         return null;
       }
-      if (!armed && anyHigh(snap)) {
-        armed = true;
+      if (!risen && anyHigh(snap)) {
+        risen = true;
         log.info('first_sensor_high', { sensors: highLabels(snap), afterMs: t - startedAt });
+      }
+      // The entry end goes dark while a long truck is still driving on: not a sign it left.
+      if (!armed && (snap.middle === 'high' || snap.ends[exitEndIndex(cycle.side)] === 'high')) {
+        armed = true;
       }
       gone.feed(armed && allLow(snap), t);
       if (gone.isStable()) return 'vehicle_left';

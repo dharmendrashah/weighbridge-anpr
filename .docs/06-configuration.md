@@ -190,6 +190,12 @@ The day sent is written to `report-sent` in the ledger folder only once the mail
 restart does not repeat it and a missed morning is made up when the service is next up. A failed
 send is tried again every 10 minutes and logs `report_email_failed`.
 
+**`ledger.backendProbe`** (off unless set; needs `ledger.enabled: true`) checks every `intervalS` seconds (default 60, at least 10) that the backend answers a request to `url` (`http` or `https`), within `timeoutMs` (default 5000). It writes `backend_unreachable` and `backend_reachable` to the event file and the daily report names those hours, see [18](18-weighment-reconciliation.md) §7.12. Any answer counts, an error status too. It sends no data.
+
+```json
+"ledger": { "enabled": true, "backendProbe": { "url": "https://backendtms.jindalsteel.om/" } }
+```
+
 **`ledger.page`** (off unless set; needs `ledger.enabled: true`) serves a read-only page on **port 8090**:
 `http://<host>:8090/`. With `token` set (at least 16 characters) the browser asks for it as the password and ignores the
 user name. With no `token` (`"page": {}`) there is no login: anyone who can reach the port sees it,

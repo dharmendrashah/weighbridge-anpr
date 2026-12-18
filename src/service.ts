@@ -8,6 +8,7 @@ import type { CycleConfig } from './application/cycle-config.js';
 import { CycleWorkflow } from './application/cycle-workflow.js';
 import { DriverSigns } from './application/driver-signs.js';
 import { DeviceProbe, type ProbeTarget } from './application/device-probe.js';
+import { BackendProbe } from './application/backend-probe.js';
 import { IdleMonitor } from './application/idle-monitor.js';
 import {
   MeteredAudio,
@@ -37,6 +38,7 @@ import { DisabledLed, TelnetLed } from './infrastructure/led/telnet-led.js';
 import { createPublicServer } from './infrastructure/http/public-server.js';
 import { WhatsAppNotifier } from './infrastructure/notify/whatsapp-notifier.js';
 import { inWindow, minutesOfDay, parseClock } from './infrastructure/local-time.js';
+import { httpReachable } from './infrastructure/http-reachable.js';
 import { tcpReachable } from './infrastructure/tcp-reachable.js';
 import { HttpKioskClient } from './infrastructure/kiosk/http-kiosk-client.js';
 import { EventRing } from './infrastructure/logging/event-ring.js';
@@ -285,6 +287,18 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
     firstDelayMs: PROBE_FIRST_DELAY_MS,
   });
 
+  const backendProbeConfig = config.ledger.backendProbe;
+  const backendProbe =
+    backendProbeConfig === null
+      ? null
+      : new BackendProbe({
+          reachable: httpReachable(backendProbeConfig.url, backendProbeConfig.timeoutMs),
+          clock,
+          logger,
+          intervalMs: backendProbeConfig.intervalS * 1000,
+          firstDelayMs: PROBE_FIRST_DELAY_MS,
+        });
+
   const publicApp = createPublicServer({
     coordinator,
     logger,
@@ -388,6 +402,7 @@ export function createService(config: AppConfig, options: ServiceOptions = {}) {
               .then(() => signs.run(monitorStop.signal)),
         idleMonitor.run(monitorStop.signal),
         deviceProbe.run(monitorStop.signal),
+        backendProbe?.run(monitorStop.signal) ?? Promise.resolve(),
         watchman?.run(monitorStop.signal) ?? Promise.resolve(),
       ]).then(() => undefined);
       await publicApp.listen({ host: config.http.host, port: config.http.port });

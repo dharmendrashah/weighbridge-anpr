@@ -61,6 +61,22 @@ describe('the daily report', () => {
     expect(state.sent).toBe('2026-12-15');
   });
 
+  it('names the hours the backend could not be reached', async () => {
+    const text = [
+      ledger,
+      ...[
+        { ev: 'backend_unreachable', since: '2026-12-15T07:00:00Z', ts: '2026-12-15T07:01:00Z' },
+        { ev: 'backend_reachable', since: '2026-12-15T07:00:00Z', ts: '2026-12-15T09:00:00Z' },
+      ].map((e, i) => JSON.stringify({ v: 1, seq: 50 + i, boot: 'b', wb: 'WB-T', ...e })),
+    ].join('\n');
+    const { state, daily } = setup('2026-12-16T03:00:00Z', {
+      readText: () => Promise.resolve(text),
+    });
+    await daily.tick();
+    expect(state.mails[0]?.text).toContain('Backend could not be reached: 11:00 to 13:00');
+    expect(state.mails[0]?.html).toContain('Without the hours the backend could not be reached');
+  });
+
   it('does not send the same day twice, even after a restart', async () => {
     const { state, daily } = setup('2026-12-16T05:00:00Z');
     await daily.tick();

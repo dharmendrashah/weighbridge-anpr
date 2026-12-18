@@ -190,6 +190,51 @@ describe('POST /api/v1/vehicles', () => {
   });
 });
 
+describe('POST /api/v1/unconfirmed', () => {
+  const unconfirmed = (payload: string | object, headers: Record<string, string> = auth) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/v1/unconfirmed',
+      headers,
+      payload: typeof payload === 'string' ? payload : JSON.stringify(payload),
+    });
+
+  it('notes a read the backend did not confirm, and starts no cycle', async () => {
+    const c = setup();
+    const r = await unconfirmed({ vehicleNumber: '3422', side: 'LEFT', result: 'not_found' });
+    expect(r.statusCode).toBe(202);
+    expect(c.submitted).toEqual([]);
+    expect(logger.find('anpr_unconfirmed')?.fields).toEqual({
+      vehicleNumber: '3422',
+      side: 'LEFT',
+      result: 'not_found',
+    });
+  });
+
+  it('takes the error answer too, and nothing else', async () => {
+    setup();
+    expect(
+      (await unconfirmed({ vehicleNumber: '3422', side: 'RIGHT', result: 'error' })).statusCode,
+    ).toBe(202);
+    for (const bad of [
+      { vehicleNumber: '3422', side: 'RIGHT', result: 'found' },
+      { vehicleNumber: '3422', side: 'UP', result: 'error' },
+      { vehicleNumber: '', side: 'LEFT', result: 'error' },
+      { side: 'LEFT', result: 'error' },
+      '{not json',
+    ]) {
+      expect((await unconfirmed(bad)).statusCode).toBe(400);
+    }
+  });
+
+  it('401 without the camera token', async () => {
+    setup();
+    const r = await unconfirmed({ vehicleNumber: '3422', side: 'LEFT', result: 'error' }, {});
+    expect(r.statusCode).toBe(401);
+    expect(logger.find('anpr_unconfirmed')).toBeUndefined();
+  });
+});
+
 describe('POST /vehicle-pass', () => {
   const success = {
     message: 'vehicle pass',

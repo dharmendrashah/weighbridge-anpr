@@ -169,6 +169,7 @@ describe('config', () => {
       timeZone: 'Asia/Muscat',
       report: null,
       page: null,
+      backendProbe: null,
     });
     expect(load((c) => (c.ledger = { enabled: true })).ledger.enabled).toBe(true);
     fails((c) => (c.ledger = { maxBytes: 100 }), 'ledger.maxBytes');
@@ -213,6 +214,30 @@ describe('config', () => {
     fails(page('short'), 'ledger.page.token');
     fails(
       (c) => (c.ledger = { enabled: false, page: { token: '0123456789abcdef' } }),
+      'ledger.enabled',
+    );
+  });
+
+  it('the backend probe needs the event file, an http url and sane times', () => {
+    const probe =
+      (over: Record<string, unknown> = {}) =>
+      (c: Record<string, Record<string, unknown>>) => {
+        c.ledger = {
+          enabled: true,
+          backendProbe: { url: 'https://backend.example.test', ...over },
+        };
+      };
+    expect(load(probe()).ledger.backendProbe).toEqual({
+      url: 'https://backend.example.test',
+      intervalS: 60,
+      timeoutMs: 5000,
+    });
+    fails(probe({ url: 'ftp://backend.example.test' }), 'ledger.backendProbe.url');
+    fails(probe({ intervalS: 5 }), 'ledger.backendProbe.intervalS');
+    fails(probe({ timeoutMs: 0 }), 'ledger.backendProbe.timeoutMs');
+    fails(probe({ colour: 'red' }), 'colour');
+    fails(
+      (c) => (c.ledger = { enabled: false, backendProbe: { url: 'https://backend.example.test' } }),
       'ledger.enabled',
     );
   });

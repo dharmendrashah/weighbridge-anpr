@@ -107,6 +107,16 @@ With the flag on a repeat of a plate that already has a cycle gets the same `202
 5. The controller never calls ANPR and never calls the kiosk on ANPR's behalf
    in any other way.
 
+## 2a. `POST /api/v1/unconfirmed` — ANPR to controller (0.22.0)
+
+Caller: ANPR service. Auth: the same bearer token. For a plate the camera read and the backend did not confirm, so no vehicle is handed over. It starts nothing and changes nothing: the controller writes `anpr_unconfirmed` to the event file, so the daily report can say why a truck had no cycle ([18](18-weighment-reconciliation.md) §7.12).
+
+```json
+{ "vehicleNumber": "3422", "side": "LEFT", "result": "not_found" }
+```
+
+`result` is `not_found` (the backend knows no such vehicle) or `error` (no usable answer). Any other value, a bad `side` or an empty number is `400 { "error": "invalid_request" }`; a wrong token is `401`. Success is `202 { "status": "noted" }`. Send it once: it is not retried.
+
 ## 3. `POST /vehicle-pass` — kiosk to controller
 
 Caller: the kiosk. Unchanged from the Python project (D5).

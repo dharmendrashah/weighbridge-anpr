@@ -137,11 +137,14 @@ Notes:
 - **Step 2 is "stable high", not "first high".** A truck rolling over S2 must
   not trigger it. `cycle.positionStableMs` (default 5000) also serves as the
   settling time before weighing.
-- **"Vehicle left" in step 2:** it is armed only after any enabled sensor has
-  read `high` at least once. Once armed, all enabled sensors `low` and stable for
-  `clearStableMs` aborts the cycle with `vehicle_left`. If no sensor ever read
-  `high`, keep waiting until `positionTimeoutS` (the truck may still be
-  driving up).
+- **"Vehicle left" in step 2:** it is armed only after the middle sensor or the
+  exit end has read `high` at least once. The entry end alone does not arm it:
+  on 17 Dec 14 cycles on wb1 were cancelled 5-10 s after the start because the
+  entry end read `high` and then went dark while the truck was still driving on
+  (the kiosk weighed those trucks 90-130 s later and was refused). Once armed,
+  all enabled sensors `low` and stable for `clearStableMs` aborts the cycle with
+  `vehicle_left`. If it never armed, keep waiting until `positionTimeoutS` (the
+  truck may still be driving up, or backed out: the queue then waits for the timeout).
 - **"Vehicle left" in step 4:** all enabled sensors `low` and stable for
   `clearStableMs`. A flicker is absorbed by the stable window.
 - **Step 3 opens the weighment slot before the first `POST`.** The kiosk can

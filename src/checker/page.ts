@@ -1,4 +1,11 @@
-import { dayRows, localTime, type DayReport, type Row, type RowResult } from './report.js';
+import {
+  dayRows,
+  localTime,
+  successLines,
+  type DayReport,
+  type Row,
+  type RowResult,
+} from './report.js';
 import type { Verdict } from './visits.js';
 
 export interface PageView {
@@ -19,6 +26,8 @@ const LABEL: Readonly<Record<RowResult, string>> = {
   OPEN: 'In progress',
   MISSED: 'Missed (ANPR did not detect)',
   NOT_ADMITTED: 'Not admitted (ANPR saw it)',
+  NOT_FOUND: 'Backend did not find',
+  BACKEND_ERROR: 'Backend gave no answer',
   NO_CYCLE: 'No cycle (cause not recorded)',
   REFUSED: 'Refused callback',
 };
@@ -54,7 +63,7 @@ const row = (r: Row, timeZone: string): string =>
 const summary = (r: DayReport): string => {
   const n = (verdict: Verdict): number => r.counts[verdict] ?? 0;
   const different = n('DIFFERENT');
-  const lines: [string, string][] = [['Trucks weighed', String(r.total)]];
+  const lines: [string, string][] = [...successLines(r), ['Trucks weighed', String(r.total)]];
   if (r.total > 0) lines.push(['Handled by the controller', String(r.weighed)]);
   if (r.weighed > 0) {
     lines.push(
@@ -70,6 +79,10 @@ const summary = (r: DayReport): string => {
       ['Missed (ANPR did not detect)', share(r.missed.length, r.total)],
       ['Not admitted (ANPR saw it, no cycle started)', share(r.notAdmitted.length, r.total)],
     );
+    if (r.notFound.length > 0)
+      lines.push(['Backend did not find', share(r.notFound.length, r.total)]);
+    if (r.backendErrors.length > 0)
+      lines.push(['Backend gave no answer', share(r.backendErrors.length, r.total)]);
   }
   if (r.sensorFaults.length > 0) {
     lines.push(['  of which position sensor fault', String(r.sensorFaults.length)]);

@@ -3,6 +3,8 @@ import {
   dayRows,
   localDay,
   localTime,
+  outageHours,
+  success,
   type DayReport,
   type RowResult,
 } from './report.js';
@@ -12,6 +14,8 @@ const KINDS: readonly { result: RowResult; label: string; colour: string }[] = [
   { result: 'SAME', label: 'Great', colour: '#2eaa57' },
   { result: 'DIFFERENT', label: 'Mixed up', colour: '#e5484d' },
   { result: 'MISSED', label: 'Missed', colour: '#f08a24' },
+  { result: 'NOT_FOUND', label: 'Backend did not find', colour: '#d9534f' },
+  { result: 'BACKEND_ERROR', label: 'Backend gave no answer', colour: '#8e6bbf' },
   { result: 'NOT_ADMITTED', label: 'Told to wait', colour: '#e8b923' },
   { result: 'NOT_WEIGHED', label: 'Left early', colour: '#9aa7b2' },
   { result: 'WEIGH_FAILED', label: 'Scale failed', colour: '#b05fd0' },
@@ -86,10 +90,15 @@ export function dayPicture(r: DayReport, now: Date | null = null): string {
   }
   const good = byLabel.get('Great') ?? 0;
   const p = rate(good, total);
+  const s = success(r);
+  const outside =
+    r.outages.length === 0 || s.totalOutside === 0
+      ? ''
+      : `<div style="margin-top:10px;font-size:18px">Without the hours the backend could not be reached (${esc(outageHours(r).join(', '))}): <b>${String(rate(s.goodOutside, s.totalOutside))}%</b> (${String(s.goodOutside)} of ${plural(s.totalOutside, 'truck', 'trucks')})</div>`;
   const wellTrucks = Math.round((10 * good) / total);
 
   const score = card(
-    `${heading('⭐ Success score')}Out of every 10 trucks, how many went perfectly?<div style="text-align:center"><div style="font-size:70px;line-height:1.1">${face(p)}</div><div style="font-size:52px;font-weight:bold;color:${p >= 60 ? '#2eaa57' : '#e5884d'}">${String(p)}%</div><div style="font-size:22px">${stars(p)}</div><div style="font-size:28px;margin:6px 0">${'🚛'.repeat(wellTrucks)}${'🚧'.repeat(10 - wellTrucks)}</div><div><b>${String(good)} of ${plural(total, 'truck', 'trucks')} went great</b></div></div>${note('🚛 = went well &nbsp; 🚧 = had a problem. Each little picture is 1 out of 10 trucks.')}`,
+    `${heading('⭐ Success score')}Out of every 10 trucks, how many went perfectly?<div style="text-align:center"><div style="font-size:70px;line-height:1.1">${face(p)}</div><div style="font-size:52px;font-weight:bold;color:${p >= 60 ? '#2eaa57' : '#e5884d'}">${String(p)}%</div><div style="font-size:22px">${stars(p)}</div><div style="font-size:28px;margin:6px 0">${'🚛'.repeat(wellTrucks)}${'🚧'.repeat(10 - wellTrucks)}</div><div><b>${String(good)} of ${plural(total, 'truck', 'trucks')} went great</b></div>${outside}</div>${note('🚛 = went well &nbsp; 🚧 = had a problem. Each little picture is 1 out of 10 trucks.')}`,
   );
 
   const labels = [...new Map(KINDS.map((k) => [k.label, k])).values()].filter((k) =>
@@ -194,7 +203,7 @@ export function dayPicture(r: DayReport, now: Date | null = null): string {
   const short = card(`${heading('🎓 The short story')}${story.map(esc).join('<br>')}`);
 
   const meaning = card(
-    `${heading('📖 What do the colours mean?')}🟢 <b>Great.</b> The right truck was weighed.<br>🔴 <b>Mixed up.</b> The scale weighed a different truck than the camera thought.<br>🟠 <b>Missed.</b> The camera never saw the truck, but it drove on anyway.<br>🟡 <b>Told to wait.</b> The camera saw it, but the helper said not yet (a broken sensor, or the bridge was busy).<br>⚪ <b>Left early.</b> The truck drove away before it was weighed.<br>🔘 <b>Don't know.</b> From before we started keeping notes.`,
+    `${heading('📖 What do the colours mean?')}🟢 <b>Great.</b> The right truck was weighed.<br>🔴 <b>Mixed up.</b> The scale weighed a different truck than the camera thought.<br>🟠 <b>Missed.</b> The camera never saw the truck, but it drove on anyway.<br>🟥 <b>Backend did not find.</b> The camera read the plate, but the backend knew no such truck.<br>🟣 <b>Backend gave no answer.</b> The camera read the plate, but the backend did not reply.<br>🟡 <b>Told to wait.</b> The camera saw it, but the helper said not yet (a broken sensor, or the bridge was busy).<br>⚪ <b>Left early.</b> The truck drove away before it was weighed.<br>🔘 <b>Don't know.</b> From before we started keeping notes.`,
   );
   return wrap([score, groups, nightDay, short, meaning].join(''));
 }

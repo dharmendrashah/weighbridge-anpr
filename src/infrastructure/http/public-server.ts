@@ -5,7 +5,12 @@ import type { Logger } from '../../application/ports/logger.js';
 import { readBackendId, readBackendNumber } from '../../domain/anpr-record.js';
 import { createVehicleNumber, normaliseVehicleKey } from '../../domain/vehicle-number.js';
 import { createJsonApp, invalidRequest } from './json-app.js';
-import { classifyMessage, vehiclePassSchema, vehicleRequestSchema } from './schemas.js';
+import {
+  classifyMessage,
+  unconfirmedRequestSchema,
+  vehiclePassSchema,
+  vehicleRequestSchema,
+} from './schemas.js';
 
 export interface PublicServerDeps {
   readonly coordinator: Pick<
@@ -113,6 +118,19 @@ export function createPublicServer(d: PublicServerDeps): FastifyInstance {
       case 'shutting_down':
         return reply.code(503).send({ error: 'shutting_down' });
     }
+  });
+
+  app.post('/api/v1/unconfirmed', { onRequest: requireToken }, (request, reply) => {
+    const body = unconfirmedRequestSchema.safeParse(request.body);
+    if (!body.success) return invalidRequest(reply);
+    const number = createVehicleNumber(body.data.vehicleNumber);
+    if (number === null) return invalidRequest(reply);
+    d.logger.info('anpr_unconfirmed', {
+      vehicleNumber: number.display,
+      side: body.data.side,
+      result: body.data.result,
+    });
+    return reply.code(202).send({ status: 'noted' });
   });
 
   app.post('/vehicle-pass', { onRequest: requireAllowedSource }, async (request, reply) => {

@@ -68,10 +68,11 @@ export function createPageServer(d: PageServerDeps): FastifyInstance {
     return typeof asked === 'string' && isDay(asked) ? asked : null;
   };
   const load = async (day: string) => {
-    const { visits, orphans } = buildDay(parseEvents(await d.readText()).events);
+    const { visits, orphans, outages } = buildDay(parseEvents(await d.readText()).events);
     return dayReport({
       visits,
       orphans,
+      outages,
       day,
       timeZone: d.timeZone,
       weighbridgeId: d.weighbridgeId,

@@ -1,4 +1,11 @@
-import { SENSOR_FAULT, type Orphan, type OrphanKind, type Verdict, type Visit } from './visits.js';
+import {
+  SENSOR_FAULT,
+  type Orphan,
+  type OrphanKind,
+  type Outage,
+  type Verdict,
+  type Visit,
+} from './visits.js';
 
 export interface DayReport {
   readonly day: string;
@@ -11,6 +18,10 @@ export interface DayReport {
   readonly counts: Readonly<Partial<Record<Verdict, number>>>;
   /** Kiosk weighings with no cycle where ANPR sent no plate for that truck. */
   readonly missed: readonly Orphan[];
+  /** Kiosk weighings with no cycle where ANPR read the plate and the backend knew no such vehicle. */
+  readonly notFound: readonly Orphan[];
+  /** Kiosk weighings with no cycle where ANPR read the plate and the backend gave no answer. */
+  readonly backendErrors: readonly Orphan[];
   /** Kiosk weighings with no cycle where ANPR sent the plate and no cycle was started. */
   readonly notAdmitted: readonly Orphan[];
   /** The not admitted trucks that were refused because of a sensor reading. */
@@ -25,6 +36,8 @@ export interface DayReport {
   readonly total: number;
   readonly different: readonly Visit[];
   readonly visits: readonly Visit[];
+  /** The times the controller could not reach the backend that touch this day. */
+  readonly outages: readonly Outage[];
 }
 
 const WEIGHED: readonly Verdict[] = ['SAME', 'DIFFERENT', 'NO_EXPECTED_ID', 'NO_SCANNED_ID'];
@@ -52,6 +65,7 @@ export const localTime = (iso: string, timeZone: string): string =>
 export function dayReport(input: {
   readonly visits: readonly Visit[];
   readonly orphans: readonly Orphan[];
+  readonly outages?: readonly Outage[];
   readonly day: string;
   readonly timeZone: string;
   readonly weighbridgeId: string;
@@ -71,6 +85,8 @@ export function dayReport(input: {
     checked: count(['SAME', 'DIFFERENT']),
     counts,
     missed: ofKind('MISSED'),
+    notFound: ofKind('NOT_FOUND'),
+    backendErrors: ofKind('BACKEND_ERROR'),
     notAdmitted: ofKind('NOT_ADMITTED'),
     sensorFaults: ofKind('NOT_ADMITTED').filter((o) => o.cause.startsWith(SENSOR_FAULT)),
     unclassified: ofKind('NO_CYCLE'),
@@ -79,15 +95,91 @@ export function dayReport(input: {
     total:
       count(WEIGHED) +
       ofKind('MISSED').length +
+      ofKind('NOT_FOUND').length +
+      ofKind('BACKEND_ERROR').length +
       ofKind('NOT_ADMITTED').length +
       ofKind('NO_CYCLE').length,
     different: visits.filter((v) => v.verdict === 'DIFFERENT'),
     visits,
+    outages: (input.outages ?? []).filter(
+      (o) =>
+        localDay(o.from, timeZone) <= day && (o.to === null || localDay(o.to, timeZone) >= day),
+    ),
   };
 }
 
+/** A truck is weighed some minutes after ANPR read it, so the outage reaches this far past its end. */
+const OUTAGE_GRACE_MS = 5 * 60 * 1000;
+
+const inOutage = (r: DayReport, ts: string): boolean => {
+  const ms = Date.parse(ts);
+  return r.outages.some(
+    (o) => ms >= Date.parse(o.from) && (o.to === null || ms <= Date.parse(o.to) + OUTAGE_GRACE_MS),
+  );
+};
+
+export interface Success {
+  /** Trucks that went perfectly (SAME), out of every truck of the day. */
+  readonly good: number;
+  readonly total: number;
+  /** Trucks weighed while the backend could not be reached. */
+  readonly outageTrucks: number;
+  /** The same, leaving those trucks out. */
+  readonly goodOutside: number;
+  readonly totalOutside: number;
+}
+
+/** The success score for every truck, and again without the trucks of the outage hours. */
+export function success(r: DayReport): Success {
+  const rows = dayRows(r).filter((x) => x.result !== 'REFUSED');
+  const outside = rows.filter((x) => !inOutage(r, x.ts));
+  const same = (list: readonly Row[]): number => list.filter((x) => x.result === 'SAME').length;
+  return {
+    good: same(rows),
+    total: rows.length,
+    outageTrucks: rows.length - outside.length,
+    goodOutside: same(outside),
+    totalOutside: outside.length,
+  };
+}
+
+/** The outage hours in local time: `11:00 to 13:00`, or `11:00 to the end of the day`. */
+export const outageHours = (r: DayReport): string[] =>
+  r.outages.map(
+    (o) =>
+      `${localTime(o.from, r.timeZone)} to ${o.to === null ? 'the end of the day' : localTime(o.to, r.timeZone)}`,
+  );
+
+const pct = (part: number, whole: number): string =>
+  whole === 0 ? '0%' : `${String(Math.round((100 * part) / whole))}%`;
+
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
+/** Label and value pairs for the email and the page: both success numbers, and the hours. */
+export function successLines(r: DayReport): [string, string][] {
+  const s = success(r);
+  if (s.total === 0) return [];
+  const lines: [string, string][] = [
+    [
+      'Success',
+      `${String(s.good)} of ${plural(s.total, 'truck', 'trucks')} (${pct(s.good, s.total)})`,
+    ],
+  ];
+  if (r.outages.length > 0) {
+    lines.push(
+      [
+        'Without the hours the backend could not be reached',
+        `${String(s.goodOutside)} of ${String(s.totalOutside)} (${pct(s.goodOutside, s.totalOutside)})`,
+      ],
+      [
+        'Backend could not be reached',
+        `${outageHours(r).join(', ')} (${plural(s.outageTrucks, 'truck', 'trucks')} weighed then)`,
+      ],
+    );
+  }
+  return lines;
+}
+
 const shortCode = (code: string | null): string => (code === null ? 'none' : code.slice(0, 8));
 const percent = (part: number, whole: number): string => `${((part / whole) * 100).toFixed(1)}%`;
 const count = (r: DayReport, verdict: Verdict): number => r.counts[verdict] ?? 0;
@@ -118,6 +210,13 @@ export function digestLine(r: DayReport): string {
       `Missed: ${share(r.missed.length, r.total)}.`,
       `Not admitted: ${share(r.notAdmitted.length, r.total)}.`,
     );
+    if (r.notFound.length > 0)
+      parts.push(`Backend did not find: ${share(r.notFound.length, r.total)}.`);
+    if (r.backendErrors.length > 0)
+      parts.push(`Backend gave no answer: ${share(r.backendErrors.length, r.total)}.`);
+  }
+  if (r.outages.length > 0) {
+    parts.push(`Backend could not be reached ${outageHours(r).join(', ')}.`);
   }
   if (r.sensorFaults.length > 0) {
     parts.push(`${String(r.sensorFaults.length)} not admitted because of a position sensor fault.`);
@@ -159,7 +258,13 @@ export function emailMessage(r: DayReport, csv: string): Mail {
     return { subject: `${head}: no trucks weighed`, text: 'No trucks weighed.', attachment };
 
   const different = count(r, 'DIFFERENT');
-  const lines = [head, '', `Trucks weighed: ${String(r.total)}`];
+  const successText = successLines(r).map(([label, value]) => `${label}: ${value}`);
+  const lines = [
+    head,
+    '',
+    ...(successText.length > 0 ? [...successText, ''] : []),
+    `Trucks weighed: ${String(r.total)}`,
+  ];
   let subject = `${head}: ${plural(r.total, 'truck', 'trucks')} weighed`;
   if (r.total > 0) lines.push(`Handled by the controller: ${String(r.weighed)}`);
   if (r.weighed > 0) {
@@ -175,6 +280,10 @@ export function emailMessage(r: DayReport, csv: string): Mail {
       `Missed (ANPR did not detect the truck): ${share(r.missed.length, r.total)}`,
       `Not admitted (ANPR saw the truck, no cycle was started): ${share(r.notAdmitted.length, r.total)}`,
     );
+    if (r.notFound.length > 0)
+      lines.push(`Backend did not find the truck: ${share(r.notFound.length, r.total)}`);
+    if (r.backendErrors.length > 0)
+      lines.push(`Backend gave no answer: ${share(r.backendErrors.length, r.total)}`);
   }
   if (r.sensorFaults.length > 0) {
     lines.push(`  of which position sensor fault: ${String(r.sensorFaults.length)}`);
@@ -204,6 +313,14 @@ export function emailMessage(r: DayReport, csv: string): Mail {
   if (r.missed.length > 0) {
     lines.push('', 'Missed trucks:');
     for (const o of r.missed) lines.push(`- ${orphanLine(o, r.timeZone)}`);
+  }
+  if (r.notFound.length > 0) {
+    lines.push('', 'Backend did not find:');
+    for (const o of r.notFound) lines.push(`- ${orphanLine(o, r.timeZone)}`);
+  }
+  if (r.backendErrors.length > 0) {
+    lines.push('', 'Backend gave no answer:');
+    for (const o of r.backendErrors) lines.push(`- ${orphanLine(o, r.timeZone)}`);
   }
   if (r.notAdmitted.length > 0) {
     lines.push('', 'Not admitted trucks:');

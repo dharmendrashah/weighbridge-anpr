@@ -5,8 +5,9 @@ import {
   emailMessage,
   localDay,
   reportCsv,
+  success,
 } from '../../src/checker/report.js';
-import type { Orphan, Visit, Verdict } from '../../src/checker/visits.js';
+import type { Orphan, Outage, Visit, Verdict } from '../../src/checker/visits.js';
 
 const TZ = 'Asia/Muscat';
 const visit = (over: Partial<Visit> & { verdict: Verdict }): Visit => ({
@@ -43,8 +44,16 @@ const notAdmitted = (over: Partial<Orphan> = {}): Orphan =>
     vehicleNo: '8474BA',
     ...over,
   });
-const report = (visits: Visit[], orphans: Orphan[] = [], day = '2026-12-16') =>
-  dayReport({ visits, orphans, day, timeZone: TZ, weighbridgeId: 'WB02' });
+const report = (
+  visits: Visit[],
+  orphans: Orphan[] = [],
+  day = '2026-12-16',
+  outages: Outage[] = [],
+) => dayReport({ visits, orphans, outages, day, timeZone: TZ, weighbridgeId: 'WB02' });
+const notFound = (over: Partial<Orphan> = {}): Orphan =>
+  orphan({ kind: 'NOT_FOUND', cause: 'backend_not_found', vehicleNo: '4411AB', ...over });
+const backendError = (over: Partial<Orphan> = {}): Orphan =>
+  orphan({ kind: 'BACKEND_ERROR', cause: 'backend_error', vehicleNo: '5522CD', ...over });
 
 describe('the day a visit belongs to', () => {
   it('is the site day, which starts at 06:00 local and ends at 06:00 the next morning', () => {
@@ -301,5 +310,100 @@ describe('the CSV', () => {
     const rows = csv([visit({ verdict: 'NOT_WEIGHED', why: 'a,b', plate: '=1+1' })]);
     expect(rows[1]).toContain(",'=1+1,");
     expect(rows[1]).toContain('"a,b"');
+  });
+});
+
+describe('trucks the backend did not confirm', () => {
+  it('are their own groups, and count in the total', () => {
+    const r = report(
+      [visit({ verdict: 'SAME' })],
+      [missed(), notFound(), notFound(), backendError()],
+    );
+    expect(r.notFound).toHaveLength(2);
+    expect(r.backendErrors).toHaveLength(1);
+    expect(r.missed).toHaveLength(1);
+    expect(r.total).toBe(5);
+  });
+
+  it('are named in the digest, the email and the CSV', () => {
+    const r = report([visit({ verdict: 'SAME' })], [notFound(), backendError()]);
+    expect(digestLine(r)).toContain('Backend did not find: 1 of 3 (33.3%).');
+    expect(digestLine(r)).toContain('Backend gave no answer: 1 of 3 (33.3%).');
+    const mail = emailMessage(r, 'x');
+    expect(mail.text).toContain('Backend did not find the truck: 1 of 3 (33.3%)');
+    expect(mail.text).toContain('Backend gave no answer: 1 of 3 (33.3%)');
+    expect(mail.text).toContain('Backend did not find:\n- 4411AB at 11:00');
+    expect(reportCsv(r)).toContain('NOT_FOUND,backend_not_found');
+    expect(reportCsv(r)).toContain('BACKEND_ERROR,backend_error');
+  });
+});
+
+describe('backend outage hours', () => {
+  const outage: Outage = { from: '2026-12-16T07:00:00Z', to: '2026-12-16T09:00:00Z' };
+  const at = (hhmm: string) => `2026-12-16T${hhmm}:00Z`;
+
+  it('keeps the outages that touch the day, and leaves the others out', () => {
+    const before: Outage = { from: '2026-12-14T07:00:00Z', to: '2026-12-14T09:00:00Z' };
+    const overnight: Outage = { from: '2026-12-15T21:00:00Z', to: '2026-12-16T03:00:00Z' };
+    expect(report([], [], '2026-12-16', [before, outage, overnight]).outages).toEqual([
+      outage,
+      overnight,
+    ]);
+  });
+
+  it('gives the success score twice: for every truck, and without the outage hours', () => {
+    const r = report(
+      [
+        visit({ verdict: 'SAME', startedAt: at('06:00') }),
+        visit({ verdict: 'SAME', startedAt: at('06:30') }),
+        visit({ verdict: 'NOT_WEIGHED', startedAt: at('07:30') }),
+      ],
+      [missed({ ts: at('07:45') }), missed({ ts: at('10:00') }), orphan({ outcome: 'failed' })],
+      '2026-12-16',
+      [outage],
+    );
+    expect(success(r)).toEqual({
+      good: 2,
+      total: 5,
+      outageTrucks: 2,
+      goodOutside: 2,
+      totalOutside: 3,
+    });
+  });
+
+  it('counts a truck weighed up to five minutes after the outage ended', () => {
+    const r = report([], [missed({ ts: at('09:05') }), missed({ ts: at('09:06') })], '2026-12-16', [
+      outage,
+    ]);
+    expect(success(r).outageTrucks).toBe(1);
+  });
+
+  it('an outage still going covers everything after it began', () => {
+    const r = report([], [missed({ ts: at('15:00') })], '2026-12-16', [
+      { from: at('07:00'), to: null },
+    ]);
+    expect(success(r).outageTrucks).toBe(1);
+  });
+
+  it('is said in the email with the hours, and in the digest', () => {
+    const r = report(
+      [visit({ verdict: 'SAME', startedAt: at('06:00') })],
+      [missed({ ts: at('08:00') })],
+      '2026-12-16',
+      [outage],
+    );
+    const mail = emailMessage(r, 'x');
+    expect(mail.text).toContain('Success: 1 of 2 trucks (50%)');
+    expect(mail.text).toContain(
+      'Without the hours the backend could not be reached: 1 of 1 (100%)',
+    );
+    expect(mail.text).toContain('Backend could not be reached: 11:00 to 13:00');
+    expect(digestLine(r)).toContain('Backend could not be reached 11:00 to 13:00.');
+  });
+
+  it('says nothing about outages when there were none', () => {
+    const r = report([visit({ verdict: 'SAME' })]);
+    expect(emailMessage(r, 'x').text).not.toContain('reached');
+    expect(digestLine(r)).not.toContain('reached');
   });
 });

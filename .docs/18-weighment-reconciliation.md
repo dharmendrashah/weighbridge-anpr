@@ -305,10 +305,12 @@ Much smaller than §8, §9 and §11. Nothing new runs all day.
 - **A visit** is one `cycle_started`. Its result comes from the controller's own
   `scan` field on `weighment_reported` (or `late_pass_accepted`, which now carries
   `lateOf`, the aborted cycle it settles): `SAME`, `DIFFERENT`, `NO_EXPECTED_ID`,
-  `NO_SCANNED_ID`. Otherwise `WEIGH_FAILED`, `NOT_WEIGHED` (with the abort reason, or
+  `NO_SCANNED_ID`. A `DIFFERENT` whose scanned number has the same digits as the camera plate
+  is the same truck on a second backend record (`3550` and `3550ML`): it counts as `SAME` and
+  carries the flag `duplicate_record` (0.22.0). Otherwise `WEIGH_FAILED`, `NOT_WEIGHED` (with the abort reason, or
   `restart` when a later `service_started` follows) or `OPEN`.
-- **Flags:** `late_pass`, `operator_action`, `plate_disagrees`, `anpr_record_changed`,
-  `duplicate_callback`, `multi_backend_id`, `aborted_after_pass`. A refused callback with
+- **Flags:** `late_pass`, `duplicate_record`, `operator_action`, `plate_disagrees`,
+  `anpr_record_changed`, `duplicate_callback`, `multi_backend_id`, `aborted_after_pass`. A refused callback with
   no visit is counted as "not matched to a truck".
 - **Day** = the site day in `ledger.timeZone` (default `Asia/Muscat`), from 06:00 local
   to 06:00 the next morning (0.17.0). It is named by the date it started: 2026-12-17 is 06:00 on the
@@ -417,6 +419,37 @@ plain text body and the CSV stay as they were, for programs that show only text.
 - **On the page too (0.16.0):** `/picture?day=YYYY-MM-DD` on port 8090 shows the same picture, with
   links to the previous and next day, the table and the CSV. The table page links to it. Same
   password rule as the rest of the page.
+
+### 7.12 Backend outages and unconfirmed reads (0.22.0)
+
+The success score fell on 17 Dec for two reasons the report could not tell apart from a camera
+that misses trucks: the backend could not be reached for hours, and the backend did not know some
+trucks the camera read correctly.
+
+- **Outage probe.** With `ledger.backendProbe` set (`url`, `intervalS` 60, `timeoutMs` 5000, see
+  [06](06-configuration.md)) the controller requests `url` every `intervalS`. Any answer, even an
+  error status, counts as reachable: only no answer within `timeoutMs` counts as down. Plain TCP is
+  not used, because on 17 Dec a bad route let the connection open and then hung every TLS
+  handshake. Two failed checks in a row are an outage: `backend_unreachable` (with `since`, the
+  first failed check) is written once, and `backend_reachable` (with `since`) when it answers
+  again. The probe runs also during a cycle, since it only reads from the backend's address. It
+  is off unless the key is set.
+- **In the report.** The checker builds the outages from those events (a restart closes an open
+  one). A truck weighed from the start of an outage to **5 minutes after its end** (ANPR reads it
+  a few minutes before the kiosk weighs it) is an outage-hour truck. Email, page and picture show
+  **both numbers**: `Success` for every truck, and `Without the hours the backend could not be
+reached` beside it, with the hours (`11:00 to 13:00`). With no outage only the first is shown.
+- **Unconfirmed reads.** The gate sends a read the backend did not confirm to
+  `POST /api/v1/unconfirmed` ([05](05-api-contracts.md) §2a): `vehicleNumber`, `side`, and `result`
+  `not_found` or `error`. The controller only writes `anpr_unconfirmed` to the event file. A
+  kiosk weighing with no cycle that has such a read within the same 5 minute window (and no
+  cycle or refusal sighting) is **NOT_FOUND** (cause `backend_not_found`, "Backend did not find")
+  or **BACKEND_ERROR** (cause `backend_error`, "Backend gave no answer"), and not MISSED. A cycle or
+  refusal sighting for the same truck wins: it was handed over, so it is NOT_ADMITTED.
+  They count in the total like missed and not admitted trucks.
+- **Not built:** "Backend matched only part" is not a group. From edge 1.15.0 the gate hands a
+  partial match to the controller as a normal cycle, so it is scored SAME or DIFFERENT like any other.
+  An unconfirmed read posted from an edge older than the controller change is a missed truck, as before.
 
 ## 8. Architecture, deploy and rollback
 
