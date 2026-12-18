@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path';
 import type { Log } from './log.js';
 import { maskSecrets } from './schema.js';
-import { dateParts } from './uploader.js';
+import { dateParts, objectName, PICTURE } from './uploader.js';
 import type { Notify } from './watch.js';
 
 export type PostResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -51,7 +51,6 @@ interface Row {
   readonly names: readonly string[];
 }
 
-const PICTURE = /^(\d+)-[a-z]+-[\d.]+-\d+\.png$/;
 const FINAL = ['posted', 'failed', 'uncertain', 'empty'] as const;
 
 /**
@@ -159,7 +158,8 @@ export class Poster {
     }
     const day = dateParts(new Date(header.firstTs), this.d.timeZone);
     const images = files.map(
-      (f) => `gs://${this.d.bucket}/${this.d.prefix}/${day}/${header.backendId}/${f}`,
+      (f) =>
+        `gs://${this.d.bucket}/${objectName(this.d.prefix, day, header.backendId, header.cycleId, f)}`,
     );
     const id = header.backendIdRaw ?? header.backendId;
     await writeFile(join(row.dir, 'posting'), '');

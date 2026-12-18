@@ -13,6 +13,8 @@ export interface CameraServiceDeps {
   readonly grabber: { grab(url: string, outPath: string): Promise<GrabResult> };
   readonly now: () => Date;
   readonly spoolDir: string;
+  /** Ends each picture name, so a picture says which weighbridge took it. */
+  readonly weighbridgeId: string;
   readonly cameras: Readonly<Partial<Record<CameraName, { readonly url: string }>>>;
   readonly spoolMaxMb: number;
   readonly spoolMaxHours: number;
@@ -198,7 +200,10 @@ export class CameraService {
       const camera = this.d.cameras[shot.camera];
       if (camera === undefined) continue;
       const ip = cameraHost(camera.url);
-      const out = join(folder, `${seq}-${shot.event}-${ip}-${unix}.png`);
+      const out = join(
+        folder,
+        `${seq}-${shot.event}-${ip}-${unix}-${clean(this.d.weighbridgeId)}.png`,
+      );
       this.launch(async () => {
         if (this.d.isDown?.(shot.camera) === true) {
           this.record(shot.camera, ip, header.cycleId, shot.event, {

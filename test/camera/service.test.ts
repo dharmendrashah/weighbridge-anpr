@@ -102,6 +102,7 @@ const make = (o: Partial<CameraServiceDeps> = {}): CameraService =>
     spoolMaxHours: 72,
     concurrency: 6,
     log,
+    weighbridgeId: 'WB01',
     ...o,
   });
 
@@ -145,8 +146,8 @@ describe('CameraService', () => {
     tail.push(ev('c1', 'detected'));
     await run(make());
     expect(files('c1')).toEqual([
-      `1-detected-172.19.22.2-${unix}.png`,
-      `2-detected-172.19.22.3-${unix}.png`,
+      `1-detected-172.19.22.2-${unix}-WB01.png`,
+      `2-detected-172.19.22.3-${unix}-WB01.png`,
     ]);
     expect(JSON.parse(readFileSync(join(spool, 'c1', 'cycle.json'), 'utf8'))).toMatchObject({
       cycleId: 'c1',
@@ -167,6 +168,15 @@ describe('CameraService', () => {
     expect(names[6]).toContain('-positioned-');
     expect(names.filter((n) => n.includes('-top-'))).toHaveLength(2);
     expect(existsSync(join(spool, 'c1', 'ended'))).toBe(true);
+  });
+
+  it('ends each picture name with the weighbridge, cleaned to letters, digits, - and _', async () => {
+    tail.push(ev('c1', 'detected'));
+    await run(make({ weighbridgeId: 'WB 02/x' }));
+    expect(files('c1')).toEqual([
+      `1-detected-172.19.22.2-${unix}-WB_02_x.png`,
+      `2-detected-172.19.22.3-${unix}-WB_02_x.png`,
+    ]);
   });
 
   it('writes the ended marker once: later passes do not make it look newer', async () => {
@@ -199,7 +209,7 @@ describe('CameraService', () => {
   it('works with fewer cameras and leaves no gap in the numbers (CM-P8)', async () => {
     tail.push(ev('c1', 'detected'));
     await run(make({ cameras: { 'lf-r': { url: urlOf('lf-r') } } }));
-    expect(files('c1')).toEqual([`1-detected-172.19.22.3-${unix}.png`]);
+    expect(files('c1')).toEqual([`1-detected-172.19.22.3-${unix}-WB01.png`]);
   });
 
   it('takes no pictures and writes no folder without a backendId (CM-N12)', async () => {
@@ -218,8 +228,8 @@ describe('CameraService', () => {
     tail.push(ev('c1', 'detected', { backendId: null }), ev('c1', 'entering'));
     await run(make());
     expect(files('c1')).toEqual([
-      `1-entering-172.19.22.2-${unix}.png`,
-      `2-entering-172.19.22.3-${unix}.png`,
+      `1-entering-172.19.22.2-${unix}-WB01.png`,
+      `2-entering-172.19.22.3-${unix}-WB01.png`,
     ]);
   });
 
@@ -259,7 +269,7 @@ describe('CameraService', () => {
     grabber.failHosts.add('172.19.22.3');
     tail.push(ev('c1', 'detected'));
     await run(make());
-    expect(files('c1')).toEqual([`1-detected-172.19.22.2-${unix}.png`]);
+    expect(files('c1')).toEqual([`1-detected-172.19.22.2-${unix}-WB01.png`]);
     const miss = logs.find((l) => l.event === 'shot_missed');
     expect(miss?.fields).toMatchObject({
       camera: 'lf-r',
@@ -278,7 +288,7 @@ describe('CameraService', () => {
     const shots: [string, boolean][] = [];
     const s = make({ isDown: (c) => c === 'lf-r', onShot: (c, ok) => shots.push([c, ok]) });
     await run(s);
-    expect(files('c1')).toEqual([`1-detected-172.19.22.2-${unix}.png`]);
+    expect(files('c1')).toEqual([`1-detected-172.19.22.2-${unix}-WB01.png`]);
     expect(grabber.calls.some((u) => u.includes('172.19.22.3'))).toBe(false);
     expect(logs.find((l) => l.event === 'shot_missed')?.fields).toMatchObject({
       camera: 'lf-r',

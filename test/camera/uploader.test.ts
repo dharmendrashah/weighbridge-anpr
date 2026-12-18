@@ -96,8 +96,8 @@ describe('Uploader', () => {
     const u = make();
     await u.tick();
     expect(puts.map((p) => p.name).sort()).toEqual([
-      `vehicle-cycles/2026/12/17/BID-1/${A}`,
-      `vehicle-cycles/2026/12/17/BID-1/${B}`,
+      `vehicle-cycles/2026/12/17/BID-1/c1/${A}`,
+      `vehicle-cycles/2026/12/17/BID-1/c1/${B}`,
     ]);
     expect(pngs('c1')).toEqual([]);
     expect(done('c1').sort()).toEqual([A, B]);
@@ -108,7 +108,7 @@ describe('Uploader', () => {
   it('the date is the calendar date of the first shot in the site time zone', async () => {
     cycle('c1', 'BID-1', [A], '2026-12-17T21:30:00.000Z');
     await make().tick();
-    expect(puts[0]?.name).toBe(`vehicle-cycles/2026/12/18/BID-1/${A}`);
+    expect(puts[0]?.name).toBe(`vehicle-cycles/2026/12/18/BID-1/c1/${A}`);
   });
 
   it('"already there" counts as uploaded', async () => {
@@ -129,14 +129,48 @@ describe('Uploader', () => {
     expect(existsSync(join(spool, 'c1', `${A}.part`))).toBe(true);
   });
 
+  it('puts each cycle in its own folder under the backend id, so two weighings of one truck stay apart', async () => {
+    cycle('c1', 'BID-1', [A], '2026-12-17T10:00:00.000Z');
+    cycle('c2', 'BID-1', [A], '2026-12-17T18:00:00.000Z');
+    await make({ concurrency: 1 }).tick();
+    expect(puts.map((p) => p.name)).toEqual([
+      `vehicle-cycles/2026/12/17/BID-1/c1/${A}`,
+      `vehicle-cycles/2026/12/17/BID-1/c2/${A}`,
+    ]);
+  });
+
+  it('sends a picture named with the weighbridge, and still one named without it', async () => {
+    const withWb = '3-entering-172.19.22.2-1797508020-WB01.png';
+    cycle('c1', 'BID-1', [A, withWb]);
+    await make({ concurrency: 1 }).tick();
+    expect(puts.map((p) => p.name)).toEqual([
+      `vehicle-cycles/2026/12/17/BID-1/c1/${A}`,
+      `vehicle-cycles/2026/12/17/BID-1/c1/${withWb}`,
+    ]);
+  });
+
+  it('cleans the cycle id to letters, digits, - and _ before it is a folder name', async () => {
+    cycle('c1', 'BID-1', [A]);
+    writeFileSync(
+      join(spool, 'c1', 'cycle.json'),
+      JSON.stringify({
+        cycleId: 'a/../b c',
+        backendId: 'BID-1',
+        firstTs: '2026-12-17T10:00:00.000Z',
+      }),
+    );
+    await make().tick();
+    expect(puts[0]?.name).toBe(`vehicle-cycles/2026/12/17/BID-1/a____b_c/${A}`);
+  });
+
   it('takes the oldest cycle and the lowest seq first', async () => {
     cycle('new', 'N', [B], '2026-12-17T10:04:00.000Z');
     cycle('old', 'O', [B, A], '2026-12-17T10:00:00.000Z');
     await make({ concurrency: 1 }).tick();
     expect(puts.map((p) => p.name)).toEqual([
-      `vehicle-cycles/2026/12/17/O/${A}`,
-      `vehicle-cycles/2026/12/17/O/${B}`,
-      `vehicle-cycles/2026/12/17/N/${B}`,
+      `vehicle-cycles/2026/12/17/O/old/${A}`,
+      `vehicle-cycles/2026/12/17/O/old/${B}`,
+      `vehicle-cycles/2026/12/17/N/new/${B}`,
     ]);
   });
 

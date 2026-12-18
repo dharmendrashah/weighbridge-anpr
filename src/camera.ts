@@ -119,6 +119,7 @@ async function serve(config: CameraSettings): Promise<void> {
     grabber: new FrameGrabber(new SpawnRunner(), config),
     now: () => new Date(),
     spoolDir: `${ROOT}/spool`,
+    weighbridgeId: config.weighbridgeId,
     cameras: config.cameras,
     spoolMaxMb: config.spoolMaxMb,
     spoolMaxHours: config.spoolMaxHours,

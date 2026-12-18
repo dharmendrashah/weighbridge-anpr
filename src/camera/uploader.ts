@@ -41,8 +41,20 @@ interface Job {
   readonly order: readonly [number, number];
 }
 
-const PICTURE = /^(\d+)-[a-z]+-[\d.]+-\d+\.png$/;
+/** `{seq}-{event}-{ip}-{unix}-{weighbridge}.png`; older shots have no weighbridge part. */
+export const PICTURE = /^(\d+)-[a-z]+-[\d.]+-\d+(?:-[A-Za-z0-9_]+)?\.png$/;
 const DONE_DIR = 'uploaded';
+
+/** The object name of a shot: one folder per cycle under the backend id, so two weighings of a truck stay apart. */
+export function objectName(
+  prefix: string,
+  day: string,
+  backendId: string,
+  cycleId: string,
+  file: string,
+): string {
+  return `${prefix}/${day}/${backendId}/${cycleId.replace(/[^A-Za-z0-9_-]/g, '_')}/${file}`;
+}
 
 export function dateParts(at: Date, timeZone: string): string {
   const p = new Intl.DateTimeFormat('en-CA', {
@@ -99,10 +111,16 @@ export class Uploader {
     for (const folder of await readdir(this.d.spoolDir).catch(() => [] as string[])) {
       const dir = join(this.d.spoolDir, folder);
       const header = await readFile(join(dir, 'cycle.json'), 'utf8').then(
-        (text) => JSON.parse(text) as { backendId?: unknown; firstTs?: unknown },
+        (text) => JSON.parse(text) as { backendId?: unknown; cycleId?: unknown; firstTs?: unknown },
         () => null,
       );
-      if (typeof header?.backendId !== 'string' || typeof header.firstTs !== 'string') continue;
+      if (
+        typeof header?.backendId !== 'string' ||
+        typeof header.cycleId !== 'string' ||
+        typeof header.firstTs !== 'string'
+      ) {
+        continue;
+      }
       const first = new Date(header.firstTs);
       const day = dateParts(first, this.d.timeZone);
       for (const file of await readdir(dir).catch(() => [] as string[])) {
@@ -111,7 +129,7 @@ export class Uploader {
         jobs.push({
           dir,
           file,
-          object: `${this.d.prefix}/${day}/${header.backendId}/${file}`,
+          object: objectName(this.d.prefix, day, header.backendId, header.cycleId, file),
           order: [first.getTime(), Number(m[1])],
         });
       }

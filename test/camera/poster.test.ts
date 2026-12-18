@@ -122,9 +122,9 @@ describe('Poster: when a cycle is posted', () => {
       {
         id: 'BID-1',
         images: [
-          `gs://bkt/vehicle-cycles/2026/12/17/BID-1/${A}`,
-          `gs://bkt/vehicle-cycles/2026/12/17/BID-1/${B}`,
-          `gs://bkt/vehicle-cycles/2026/12/17/BID-1/${C}`,
+          `gs://bkt/vehicle-cycles/2026/12/17/BID-1/c1/${A}`,
+          `gs://bkt/vehicle-cycles/2026/12/17/BID-1/c1/${B}`,
+          `gs://bkt/vehicle-cycles/2026/12/17/BID-1/c1/${C}`,
         ],
       },
     ]);
@@ -147,10 +147,20 @@ describe('Poster: when a cycle is posted', () => {
     expect(posts[0]?.images[0]).toContain('/a_b/');
   });
 
+  it('lists pictures named with the weighbridge as well as older ones without it', async () => {
+    const withWb = '3-entering-172.19.22.2-1797508020-WB01.png';
+    cycle('c1', { uploaded: [A, withWb] });
+    await make().tick();
+    expect(posts[0]?.images).toEqual([
+      `gs://bkt/vehicle-cycles/2026/12/17/BID-1/c1/${A}`,
+      `gs://bkt/vehicle-cycles/2026/12/17/BID-1/c1/${withWb}`,
+    ]);
+  });
+
   it('the date in the name is the calendar date of the first shot in the site time zone', async () => {
     cycle('c1', { firstTs: '2026-12-17T21:30:00.000Z', uploaded: [A] });
     await make().tick();
-    expect(posts[0]?.images).toEqual([`gs://bkt/vehicle-cycles/2026/12/18/BID-1/${A}`]);
+    expect(posts[0]?.images).toEqual([`gs://bkt/vehicle-cycles/2026/12/18/BID-1/c1/${A}`]);
   });
 
   it('waits for: the cycle to end, a quiet minute after that, every picture uploaded, no half-written file', async () => {

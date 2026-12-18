@@ -43,6 +43,7 @@ describe('camera service reading the controller ledger', () => {
         minFrameBytes: 1000,
       }),
       now: () => now,
+      weighbridgeId: 'wb1',
       spoolDir: join(root, 'camera', 'spool'),
       cameras: {
         'lf-l': { url: 'rtsp://admin:pw@172.19.22.2:554/live/ch0' },
