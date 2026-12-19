@@ -5,3 +5,4 @@ config/config.json
 .dev
 *.config.json
 .DS_Store
+.review
